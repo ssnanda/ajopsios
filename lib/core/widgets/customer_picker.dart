@@ -6,12 +6,22 @@ import '../models/customer_model.dart';
 /// Result of [pickCustomer]: either a real Stripe-linked customer, or (only
 /// when `allowManualEntry: true`) a plain name for a customer of another
 /// business — office space, residential, etc. — that never goes through
-/// Stripe. Exactly one of [customer]/[manualName] is non-null.
+/// Stripe. Exactly one of [customer]/[manualName] is non-null. A picked Rentec
+/// tenant (residential, RA sites) comes back as a manual name plus
+/// [rentecTenant], matching AJOps web's picker.
 class CustomerPickResult {
   final Customer? customer;
   final String? manualName;
-  const CustomerPickResult.customer(Customer this.customer) : manualName = null;
-  const CustomerPickResult.manual(String this.manualName) : customer = null;
+  final RentecTenant? rentecTenant;
+  const CustomerPickResult.customer(Customer this.customer)
+    : manualName = null,
+      rentecTenant = null;
+  const CustomerPickResult.manual(String this.manualName)
+    : customer = null,
+      rentecTenant = null;
+  CustomerPickResult.rentec(RentecTenant this.rentecTenant)
+    : customer = null,
+      manualName = rentecTenant.displayName;
 }
 
 /// Opens a searchable customer list and resolves to the one the user tapped,
@@ -45,6 +55,8 @@ class _CustomerPickerSheetState extends State<_CustomerPickerSheet> {
   final _searchCtrl = TextEditingController();
   final _manualNameCtrl = TextEditingController();
   List<Customer> _results = [];
+  List<RentecTenant> _rentec = [];
+  int _searchSeq = 0;
   bool _loading = true;
   bool _manualMode = false;
   String? _error;
@@ -70,21 +82,35 @@ class _CustomerPickerSheetState extends State<_CustomerPickerSheet> {
   }
 
   Future<void> _search(String query) async {
+    final seq = ++_searchSeq;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
+      // Rentec tenants are only offered in the leads "mark as Customer" flow (same as AJOps web).
+      final rentecFuture = widget.allowManualEntry
+          ? OpsApi.instance.searchRentecTenants(query)
+          : Future.value(const <RentecTenant>[]);
       final results = await OpsApi.instance.getCustomers(
         search: query.isEmpty ? null : query,
       );
-      if (!mounted) return;
+      final rentec = await rentecFuture;
+      if (!mounted || seq != _searchSeq) return;
+      // A tenant who is already an AJCore customer (same email) is shown once, as the customer.
+      final known = results
+          .map((c) => c.email.toLowerCase())
+          .where((e) => e.isNotEmpty)
+          .toSet();
       setState(() {
         _results = results;
+        _rentec = rentec
+            .where((t) => t.email.isEmpty || !known.contains(t.email))
+            .toList();
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _searchSeq) return;
       setState(() {
         _loading = false;
         _error = e.toString();
@@ -101,14 +127,18 @@ class _CustomerPickerSheetState extends State<_CustomerPickerSheet> {
     // the keyboard — "have to hit search to see anything"). Shifting the whole box up instead
     // keeps the list's own proportions intact.
     return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom,
+      ),
       child: SizedBox(
         height: MediaQuery.of(context).size.height * 0.75,
         child: Column(
           children: [
             Row(
               children: [
-                const SizedBox(width: 48), // balances the close button so the handle stays centered
+                const SizedBox(
+                  width: 48,
+                ), // balances the close button so the handle stays centered
                 Expanded(
                   child: Center(
                     child: Container(
@@ -130,7 +160,9 @@ class _CustomerPickerSheetState extends State<_CustomerPickerSheet> {
               ],
             ),
             Expanded(
-              child: _manualMode ? _buildManualEntry(context) : _buildSearch(context),
+              child: _manualMode
+                  ? _buildManualEntry(context)
+                  : _buildSearch(context),
             ),
           ],
         ),
@@ -146,9 +178,11 @@ class _CustomerPickerSheetState extends State<_CustomerPickerSheet> {
           padding: const EdgeInsets.symmetric(horizontal: 20),
           child: TextField(
             controller: _searchCtrl,
-            decoration: const InputDecoration(
-              hintText: 'Search customers...',
-              prefixIcon: Icon(Icons.search_rounded),
+            decoration: InputDecoration(
+              hintText: widget.allowManualEntry
+                  ? 'Search customers and Rentec tenants...'
+                  : 'Search customers...',
+              prefixIcon: const Icon(Icons.search_rounded),
               isDense: true,
             ),
             onChanged: _onChanged,
@@ -160,7 +194,11 @@ class _CustomerPickerSheetState extends State<_CustomerPickerSheet> {
             child: Align(
               alignment: Alignment.centerLeft,
               child: TextButton(
-                style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: Size.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
                 onPressed: () => setState(() => _manualMode = true),
                 child: const Text(
                   "Customer isn't in Stripe (another business — office space, residential, etc.) →",
@@ -175,20 +213,53 @@ class _CustomerPickerSheetState extends State<_CustomerPickerSheet> {
               ? const Center(child: CircularProgressIndicator())
               : _error != null
               ? Center(child: Text(_error!))
-              : _results.isEmpty
+              : _results.isEmpty && _rentec.isEmpty
               ? const Center(child: Text('No customers found.'))
-              : ListView.builder(
-                  itemCount: _results.length,
-                  itemBuilder: (context, i) {
-                    final c = _results[i];
-                    return ListTile(
-                      title: Text(c.displayName),
-                      subtitle: Text(
-                        c.email.isNotEmpty ? c.email : c.stripeCustomerId,
+              : ListView(
+                  children: [
+                    for (final c in _results)
+                      ListTile(
+                        title: Text(c.displayName),
+                        subtitle: Text(
+                          c.email.isNotEmpty ? c.email : c.stripeCustomerId,
+                        ),
+                        onTap: () => Navigator.of(
+                          context,
+                        ).pop(CustomerPickResult.customer(c)),
                       ),
-                      onTap: () => Navigator.of(context).pop(CustomerPickResult.customer(c)),
-                    );
-                  },
+                    if (_rentec.isNotEmpty)
+                      Container(
+                        color: Colors.grey.shade100,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 6,
+                        ),
+                        child: Text(
+                          'FROM RENTEC · LINKS THE TENANT, NO CUSTOMER CREATED',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.grey.shade600,
+                          ),
+                        ),
+                      ),
+                    for (final t in _rentec)
+                      ListTile(
+                        leading: const Icon(Icons.home_work_outlined),
+                        title: Text(t.displayName),
+                        subtitle: Text(
+                          [
+                            if (t.company.isNotEmpty && t.name.isNotEmpty)
+                              t.name,
+                            if (t.email.isNotEmpty) t.email,
+                            if (t.accountLabel.isNotEmpty) t.accountLabel,
+                          ].join(' · '),
+                        ),
+                        onTap: () => Navigator.of(
+                          context,
+                        ).pop(CustomerPickResult.rentec(t)),
+                      ),
+                  ],
                 ),
         ),
       ],
@@ -205,9 +276,16 @@ class _CustomerPickerSheetState extends State<_CustomerPickerSheet> {
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton(
-              style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: Size.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+              style: TextButton.styleFrom(
+                padding: EdgeInsets.zero,
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
               onPressed: () => setState(() => _manualMode = false),
-              child: const Text('← Back to Stripe customer search', style: TextStyle(fontSize: 12)),
+              child: const Text(
+                '← Back to Stripe customer search',
+                style: TextStyle(fontSize: 12),
+              ),
             ),
           ),
           const SizedBox(height: 12),
@@ -230,7 +308,9 @@ class _CustomerPickerSheetState extends State<_CustomerPickerSheet> {
           FilledButton(
             onPressed: _manualNameCtrl.text.trim().isEmpty
                 ? null
-                : () => Navigator.of(context).pop(CustomerPickResult.manual(_manualNameCtrl.text.trim())),
+                : () => Navigator.of(
+                    context,
+                  ).pop(CustomerPickResult.manual(_manualNameCtrl.text.trim())),
             child: const Text('Mark as Customer'),
           ),
         ],

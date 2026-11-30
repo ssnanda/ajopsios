@@ -477,6 +477,7 @@ class OpsApi {
     String? stripeCustomerId,
     String? followUpAt,
     String? nonStripeCustomerName,
+    RentecTenant? rentecTenant,
     String? tourAt,
   }) async {
     final response = await ApiClient.instance.dio.patch(
@@ -487,6 +488,8 @@ class OpsApi {
         if (stripeCustomerId != null) 'stripe_customer_id': stripeCustomerId,
         if (followUpAt != null) 'follow_up_at': followUpAt,
         if (nonStripeCustomerName != null) 'non_stripe_customer_name': nonStripeCustomerName,
+        if (rentecTenant != null) 'rentec_account': rentecTenant.account,
+        if (rentecTenant != null) 'rentec_renter_id': rentecTenant.renterId,
         if (tourAt != null) 'tour_at': tourAt,
       },
     );
@@ -524,6 +527,66 @@ class OpsApi {
     return list
         .map((e) => Customer.fromJson(e as Map<String, dynamic>))
         .toList();
+  }
+
+  /// Rentec tenants matching [query] across every configured Rentec account — a
+  /// port of AJOps' /api/rentec/tenant-search (used by the lead "Customer" picker
+  /// so residential tenants can be found). Returns [] when the query is shorter
+  /// than 2 chars or the site has no Rentec (non-RA sites 404 /ops/rentec).
+  Future<List<RentecTenant>> searchRentecTenants(String query) async {
+    final q = query.trim().toLowerCase();
+    if (q.length < 2) return const [];
+    String s(dynamic v) => v == null ? '' : v.toString().trim();
+
+    Future<Map<String, dynamic>?> fetch(String account) async {
+      try {
+        final resp = await ApiClient.instance.dio.get(
+          ApiEndpoints.rentec,
+          queryParameters: {'account': account, 'resource': 'tenants'},
+        );
+        return resp.data is Map<String, dynamic>
+            ? resp.data as Map<String, dynamic>
+            : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    final first = await fetch('1');
+    if (first == null) return const [];
+    final accounts = (first['accounts'] as List<dynamic>? ?? const [])
+        .whereType<Map>()
+        .where((a) => a['configured'] == true || s(a['configured']) == '1')
+        .map((a) => (id: s(a['id']), label: s(a['label'])))
+        .where((a) => a.id.isNotEmpty)
+        .toList();
+
+    final perAccount = await Future.wait(
+      accounts.map((a) async {
+        final data = a.id == '1' ? first : await fetch(a.id);
+        return (a: a, rows: (data?['rows'] as List<dynamic>? ?? const []));
+      }),
+    );
+
+    final results = <RentecTenant>[];
+    for (final acct in perAccount) {
+      for (final r in acct.rows.whereType<Map>()) {
+        final t = RentecTenant(
+          account: acct.a.id,
+          accountLabel: acct.a.label,
+          renterId: int.tryParse(s(r['renter_id'])) ?? 0,
+          name: [s(r['f_name']), s(r['l_name'])].where((e) => e.isNotEmpty).join(' '),
+          company: s(r['company']),
+          email: s(r['email']).toLowerCase(),
+          phone: s(r['phone']),
+        );
+        if ('${t.name} ${t.company} ${t.email} ${t.phone}'.toLowerCase().contains(q)) {
+          results.add(t);
+          if (results.length >= 20) return results;
+        }
+      }
+    }
+    return results;
   }
 
   Future<CustomerDetail> getCustomerDetail(String stripeCustomerId) async {

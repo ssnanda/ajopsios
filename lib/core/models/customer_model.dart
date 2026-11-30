@@ -189,3 +189,30 @@ class CustomerServiceRequestSummary {
         serviceStatus: json['service_status'] as String? ?? '',
       );
 }
+
+/// A Rentec Direct tenant (residential side, AJCore-RA sites) found by
+/// [OpsApi.searchRentecTenants]. Mirrors AJOps' /api/rentec/tenant-search row.
+/// Not an AJCore customer: linking a lead to one closes it against the
+/// tenant's name with a reference back to the tenant; nothing is created.
+class RentecTenant {
+  final String account;
+  final String accountLabel;
+  final int renterId;
+  final String name;
+  final String company;
+  final String email;
+  final String phone;
+
+  const RentecTenant({
+    required this.account,
+    required this.accountLabel,
+    required this.renterId,
+    required this.name,
+    required this.company,
+    required this.email,
+    required this.phone,
+  });
+
+  /// Name the lead is closed against (same rule as AJOps web: company first).
+  String get displayName => company.isNotEmpty ? company : name;
+}

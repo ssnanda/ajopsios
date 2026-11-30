@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../core/models/lead_model.dart';
 
-const _branchEligibleFrom = ['engaged', 'tour', 'tour_complete'];
-
 String _fmtTour(String iso) {
   final d = DateTime.tryParse(iso)?.toLocal();
   if (d == null) return '';
@@ -32,8 +30,8 @@ String _fmtTour(String iso) {
 /// LeadStatusStepper): the linear stages are per-lead/per-site
 /// (lead.linearPipelineStages — e.g. University Office Suites' extra "Tour"
 /// step), a "Tour Complete" shortcut forward to tour_complete, and three terminal
-/// branches (Customer/Future Follow-Up/Lost) offered once the lead reaches
-/// Engaged (or Tour) rather than being reachable from every stage.
+/// branches (Customer/Future Follow-Up/Lost) offered from every stage — a lead
+/// can sign up or drop out before it is ever Engaged or toured.
 class LeadStatusStepper extends StatelessWidget {
   final Lead lead;
   final bool busy;
@@ -79,9 +77,6 @@ class LeadStatusStepper extends StatelessWidget {
       }
     }
     final currentIdx = groups.indexWhere((g) => g.contains(current));
-    final canBranch =
-        _branchEligibleFrom.contains(current) ||
-        currentIdx >= groups.length - 1;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -222,23 +217,7 @@ class LeadStatusStepper extends StatelessWidget {
             style: theme.textTheme.bodySmall,
           ),
         ],
-        if (!canBranch) ...[
-          const SizedBox(height: 8),
-          // Reaching out (New/Auto Reached/Reached) can end in "call me later" — park it out of the active queue.
-          Row(
-            children: [
-              Expanded(
-                child: _BranchButton(
-                  icon: Icons.event_repeat_rounded,
-                  label: 'Follow-Up',
-                  busy: busy,
-                  onTap: () => onChange('future_follow_up'),
-                ),
-              ),
-            ],
-          ),
-        ],
-        if (canBranch) ...[
+        ...[
           const SizedBox(height: 8),
           // One compact row of three equal buttons (icon + short label), grey until chosen —
           // 40px tall keeps them easy to tap without the old full-width, 52px-each stack.

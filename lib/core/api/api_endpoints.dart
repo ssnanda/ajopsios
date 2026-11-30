@@ -72,6 +72,9 @@ class ApiEndpoints {
   static String customerAction(String stripeCustomerId) =>
       '/ops/customers/$stripeCustomerId/action';
 
+  // ── Rentec (AJCore-RA sites only) ────────────────────────────────────────
+  static const String rentec = '/ops/rentec';
+
   // ── Mail ─────────────────────────────────────────────────────────────────
   static const String mail = '/ops/mail';
   static String mailItem(int id) => '/ops/mail/$id';

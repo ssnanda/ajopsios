@@ -85,14 +85,23 @@ Future<void> _launchGoogleVoiceText(
   );
 }
 
-Future<void> _copyPhone(BuildContext context, String phone) async {
-  await Clipboard.setData(ClipboardData(text: phone));
+Future<void> _copyText(BuildContext context, String text, String what) async {
+  await Clipboard.setData(ClipboardData(text: text));
   if (context.mounted) {
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(const SnackBar(content: Text('Phone number copied.')));
+    ).showSnackBar(SnackBar(content: Text('$what copied.')));
   }
 }
+
+Widget _copyButton(BuildContext context, String text, String what) =>
+    IconButton(
+      icon: const Icon(Icons.copy_outlined, size: 20),
+      tooltip: 'Copy ${what.toLowerCase()}',
+      visualDensity: VisualDensity.compact,
+      constraints: const BoxConstraints(minWidth: 44, minHeight: 36),
+      onPressed: () => _copyText(context, text, what),
+    );
 
 class LeadDetailScreen extends ConsumerStatefulWidget {
   final Lead lead;
@@ -131,6 +140,7 @@ class _LeadDetailScreenState extends ConsumerState<LeadDetailScreen> {
           'customer',
           stripeCustomerId: result.customer?.stripeCustomerId,
           nonStripeCustomerName: result.manualName,
+          rentecTenant: result.rentecTenant,
         ),
       );
       return;
@@ -169,7 +179,9 @@ class _LeadDetailScreenState extends ConsumerState<LeadDetailScreen> {
       final existing = DateTime.tryParse(lead.leadTourAt)?.toLocal();
       final date = await showDatePicker(
         context: context,
-        initialDate: existing != null && !existing.isBefore(now) ? existing : now,
+        initialDate: existing != null && !existing.isBefore(now)
+            ? existing
+            : now,
         firstDate: now.subtract(const Duration(days: 30)),
         lastDate: now.add(const Duration(days: 365)),
         helpText: 'Tour date',
@@ -253,7 +265,10 @@ class _LeadDetailScreenState extends ConsumerState<LeadDetailScreen> {
             ),
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Cancel tour', style: TextStyle(color: Colors.red)),
+              child: const Text(
+                'Cancel tour',
+                style: TextStyle(color: Colors.red),
+              ),
             ),
           ],
         ),
@@ -470,7 +485,8 @@ class _LeadDetailScreenState extends ConsumerState<LeadDetailScreen> {
           if (lead.notesList.isEmpty)
             Text('No notes yet.', style: TextStyle(color: Colors.grey.shade600))
           else
-            ...lead.notesList.reversed.map( // newest first
+            ...lead.notesList.reversed.map(
+              // newest first
               (n) => Card(
                 elevation: 0,
                 margin: const EdgeInsets.only(bottom: 8),
@@ -586,6 +602,7 @@ class _InfoCard extends StatelessWidget {
                         ),
                       ),
                     ),
+                    _copyButton(context, lead.company, 'Company name'),
                   ],
                 ),
               ),
@@ -595,6 +612,7 @@ class _InfoCard extends StatelessWidget {
                 text: lead.email,
                 color: Colors.blue.shade700,
                 onTap: () => launchUrl(Uri(scheme: 'mailto', path: lead.email)),
+                trailing: _copyButton(context, lead.email, 'Email'),
               ),
             if (lead.phone.isNotEmpty)
               _PhoneRow(phone: lead.phone, firstName: _firstName(lead.name)),
@@ -773,7 +791,7 @@ class _PhoneRow extends StatelessWidget {
             tooltip: 'Copy phone number',
             visualDensity: VisualDensity.compact,
             constraints: const BoxConstraints(minWidth: 44, minHeight: 40),
-            onPressed: () => _copyPhone(context, phone),
+            onPressed: () => _copyText(context, phone, 'Phone number'),
           ),
           IconButton(
             icon: Icon(
@@ -797,7 +815,14 @@ class _Row extends StatelessWidget {
   final String text;
   final VoidCallback? onTap;
   final Color? color;
-  const _Row({required this.icon, required this.text, this.onTap, this.color});
+  final Widget? trailing;
+  const _Row({
+    required this.icon,
+    required this.text,
+    this.onTap,
+    this.color,
+    this.trailing,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -821,6 +846,7 @@ class _Row extends StatelessWidget {
                     ),
                   ),
           ),
+          ?trailing,
         ],
       ),
     );

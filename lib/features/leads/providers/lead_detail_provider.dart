@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/api/ops_api.dart';
+import '../../../core/models/customer_model.dart';
 import '../../../core/models/lead_model.dart';
 import '../../../core/utils/error_utils.dart';
 import 'leads_provider.dart';
@@ -70,6 +71,7 @@ class LeadDetailNotifier extends StateNotifier<LeadDetailState> {
     String? stripeCustomerId,
     String? followUpAt,
     String? nonStripeCustomerName,
+    RentecTenant? rentecTenant,
     String? tourAt,
     String? note,
   }) => _run(() async {
@@ -79,6 +81,7 @@ class LeadDetailNotifier extends StateNotifier<LeadDetailState> {
       stripeCustomerId: stripeCustomerId,
       followUpAt: followUpAt,
       nonStripeCustomerName: nonStripeCustomerName,
+      rentecTenant: rentecTenant,
       tourAt: tourAt,
       note: note,
     );
