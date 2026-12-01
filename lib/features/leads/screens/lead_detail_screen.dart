@@ -316,33 +316,11 @@ class _LeadDetailScreenState extends ConsumerState<LeadDetailScreen> {
     Navigator.of(context).pop();
   }
 
-  /// Same confirm wording and IP-block outcome reporting as AJOps web's bulkMarkSpam() (just for
-  /// one lead instead of a multi-select). Pops back to the list afterward — same reasoning as
-  /// _deleteLead above: the lead no longer belongs in whatever view (typically Active) staff
-  /// opened it from.
+  /// One tap, no confirm dialog (spam is recoverable from the Spam view) — same as AJOps web's
+  /// bulkMarkSpam(). The IP-block outcome shows in a SnackBar, which needs no tap. Pops back to the
+  /// list afterward — same reasoning as _deleteLead above: the lead no longer belongs in whatever
+  /// view (typically Active) staff opened it from.
   Future<void> _markSpam(LeadDetailNotifier notifier, Lead lead) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Mark as spam?'),
-        content: Text(
-          "${lead.displayName} will be hidden from Active (recoverable from the Spam view) "
-          "and its IP address will be blocked on Cloudflare.",
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Mark Spam', style: TextStyle(color: Colors.red)),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-
     final (err, result) = await notifier.markSpam();
     if (!mounted) return;
     if (err != null) {
