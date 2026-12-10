@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/utils/error_utils.dart';
+import '../auth/providers/auth_provider.dart';
 import 'rentec_api.dart';
 
 class WorkOrdersState {
@@ -43,9 +44,7 @@ class WorkOrdersState {
 }
 
 class WorkOrdersNotifier extends StateNotifier<WorkOrdersState> {
-  WorkOrdersNotifier() : super(const WorkOrdersState()) {
-    load();
-  }
+  WorkOrdersNotifier() : super(const WorkOrdersState());
 
   /// [refresh]: ask AJCore-RA to re-read Rentec instead of its synced copy (pull to refresh).
   Future<void> load({bool refresh = false}) async {
@@ -69,4 +68,9 @@ class WorkOrdersNotifier extends StateNotifier<WorkOrdersState> {
   }
 }
 
-final workOrdersProvider = StateNotifierProvider.autoDispose<WorkOrdersNotifier, WorkOrdersState>((ref) => WorkOrdersNotifier());
+/// Kept alive (not autoDispose): reopening the screen shows the last list at once and refreshes it in the background.
+/// Rebuilt when the signed-in site/account changes, so another site's list is never shown.
+final workOrdersProvider = StateNotifierProvider<WorkOrdersNotifier, WorkOrdersState>((ref) {
+  ref.watch(authProvider.select((a) => a.user));
+  return WorkOrdersNotifier();
+});

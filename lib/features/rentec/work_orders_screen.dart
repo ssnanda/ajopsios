@@ -24,6 +24,13 @@ class _WorkOrdersScreenState extends ConsumerState<WorkOrdersScreen> {
   int? _uploading;
 
   @override
+  void initState() {
+    super.initState();
+    // Loads on every open; the spinner shows only when there is no list yet.
+    Future.microtask(() => ref.read(workOrdersProvider.notifier).load());
+  }
+
+  @override
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
