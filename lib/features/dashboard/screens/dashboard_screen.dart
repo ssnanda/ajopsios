@@ -140,6 +140,9 @@ class _DashboardTiles extends ConsumerWidget {
       if (modules == null || modules.contains('mail'))
         _Tile(label: 'Postal Mail', icon: Icons.markunread_mailbox_outlined, color: Colors.brown, route: '/mail', pending: counts['mail'] ?? 0, order: 7),
       _Tile(label: 'AJPhone', icon: Icons.phone_in_talk_rounded, color: Colors.indigo, route: '/ajphone', pending: 0, order: 9),
+      // Rentec work orders + invoice workflow (NEW → INV → UNPD → PAID): AJCore-RA sites only, a direct tile (no Rentec menu).
+      if (!hoa && modules != null && modules.contains('rentec'))
+        _Tile(label: 'Work Orders', icon: Icons.build_circle_outlined, color: Colors.orange, route: '/work-orders', pending: 0, order: 1),
     ];
 
     // Compound sort, not relying on List.sort's stability: pending-bearing tiles first (highest

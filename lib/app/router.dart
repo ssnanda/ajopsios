@@ -24,6 +24,7 @@ import '../features/mail/screens/mail_screen.dart';
 import '../features/more/screens/about_screen.dart';
 import '../features/more/screens/more_screen.dart';
 import '../features/service_requests/screens/service_requests_screen.dart';
+import '../features/rentec/work_orders_screen.dart';
 import 'shell_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
@@ -183,6 +184,11 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/about',
             builder: (context, state) => const AboutScreen(),
+          ),
+          // Rentec work orders with the invoice workflow (AJCore-RA sites; opened from the Dashboard tile).
+          GoRoute(
+            path: '/work-orders',
+            builder: (context, state) => const WorkOrdersScreen(),
           ),
           GoRoute(
             path: '/ajphone',
