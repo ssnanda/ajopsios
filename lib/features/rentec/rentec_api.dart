@@ -124,6 +124,7 @@ class WorkOrderNote {
 class WorkOrder {
   final String account;
   final String accountLabel;
+  final String rentecWeb;
   final int workorderId;
   final String number;
   final String status; // OpenU / OpenA / Parts / Work / Finalized / Closed
@@ -145,6 +146,7 @@ class WorkOrder {
   const WorkOrder({
     required this.account,
     required this.accountLabel,
+    required this.rentecWeb,
     required this.workorderId,
     required this.number,
     required this.status,
@@ -177,6 +179,8 @@ class WorkOrder {
     return WorkOrder(
       account: account,
       accountLabel: accountLabel,
+      // Carries the Rentec account number (/u/<number>/), so links open in the right account.
+      rentecWeb: _s(r['_rentec_web']).isNotEmpty ? _s(r['_rentec_web']) : 'https://secure.rentecdirect.com/owners/',
       workorderId: int.tryParse(_s(r['workorder_id'])) ?? 0,
       number: _s(r['wo_number']),
       status: status,
@@ -206,10 +210,10 @@ class WorkOrder {
   /// "Mark Paid" (change the Bank) and "Close Work Order" happen there.
   String get transactionUrl {
     final id = _s(expense?['transaction_id']);
-    return id.isEmpty || id == '0' ? '' : 'https://secure.rentecdirect.com/owners/edit_transaction.php?transaction_id=$id&ref_property_id=${_s(expense?['property_id'])}';
+    return id.isEmpty || id == '0' ? '' : '${rentecWeb}edit_transaction.php?transaction_id=$id&ref_property_id=${_s(expense?['property_id'])}';
   }
 
-  String get workOrderUrl => 'https://secure.rentecdirect.com/owners/workorder_edit.php?workorder_id=$workorderId';
+  String get workOrderUrl => '${rentecWeb}workorder_edit.php?workorder_id=$workorderId';
   double get expenseAmount => double.tryParse(_s(expense?['amount'])) ?? 0;
 }
 
