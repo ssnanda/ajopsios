@@ -15,12 +15,12 @@
       "screenshotURLs": [],
       "versions": [
         {
-          "version": "1.3.25",
-          "buildVersion": "128",
+          "version": "1.3.26",
+          "buildVersion": "129",
           "date": "2026-12-11",
-          "localizedDescription": "Build 1.3.25+128",
+          "localizedDescription": "Build 1.3.26+129",
           "downloadURL": "https://github.com/ssnanda/ajopsios/releases/download/ios-latest/ajopsios.ipa",
-          "size": 24639377,
+          "size": 24655971,
           "minOSVersion": "13.0"
         }
       ]
