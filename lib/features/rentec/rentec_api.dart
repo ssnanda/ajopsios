@@ -43,6 +43,33 @@ class RentecApi {
     return out;
   }
 
+  /// The configured Rentec accounts (id + label), as every `/ops/rentec` list reply carries them.
+  Future<List<({String id, String label})>> accounts() async {
+    final resp = await _dio.get(ApiEndpoints.rentec, queryParameters: {'account': '1', 'resource': 'banks'});
+    final data = resp.data is Map ? resp.data as Map : const {};
+    return (data['accounts'] as List<dynamic>? ?? const [])
+        .whereType<Map>()
+        .where((a) => a['configured'] == true || _s(a['configured']) == '1')
+        .map((a) => (id: _s(a['id']), label: _s(a['label'])))
+        .toList();
+  }
+
+  /// Properties (with their current `renters`), tenants and vendors of one account, for the New Work Order form.
+  Future<({List<Map<String, dynamic>> properties, List<Map<String, dynamic>> tenants, List<Map<String, dynamic>> vendors})> workOrderOptions(String account) async {
+    final resp = await _dio.get('${ApiEndpoints.rentec}/work-order-options', queryParameters: {'account': account});
+    final data = resp.data is Map ? resp.data as Map : const {};
+    List<Map<String, dynamic>> list(String key) => (data[key] as List<dynamic>? ?? const []).whereType<Map>().map((r) => Map<String, dynamic>.from(r)).toList();
+    return (properties: list('properties'), tenants: list('tenants'), vendors: list('vendors'));
+  }
+
+  /// Creates a Rentec work order (same endpoint as AJOps' NEW). Returns its number and the fields Rentec ignored.
+  Future<({String number, List<String> ignored})> createWorkOrder(Map<String, dynamic> payload) async {
+    final resp = await _dio.post('${ApiEndpoints.rentec}/work-orders', data: jsonEncode(payload), options: Options(contentType: 'application/json'));
+    final data = resp.data is Map ? resp.data as Map : const {};
+    final wo = data['work_order'] is Map ? data['work_order'] as Map : const {};
+    return (number: _s(wo['wo_number']), ignored: (data['ignored'] as List<dynamic>? ?? const []).map(_s).toList());
+  }
+
   /// Rows of one Rentec list (banks, accounts…) for one account.
   Future<List<Map<String, dynamic>>> rows(String account, String resource) async {
     final resp = await _dio.get(ApiEndpoints.rentec, queryParameters: {'account': account, 'resource': resource});
@@ -100,7 +127,7 @@ class WorkOrder {
   final int workorderId;
   final String number;
   final String status; // OpenU / OpenA / Parts / Work / Finalized / Closed
-  final String woStatus; // AJOps workflow: NEW / INV / UNPD / PAID
+  final String woStatus; // AJOps workflow: OPEN / UNPD / PAID
   final String propertyRenter;
   final String address;
   final String renter;
@@ -153,7 +180,8 @@ class WorkOrder {
       workorderId: int.tryParse(_s(r['workorder_id'])) ?? 0,
       number: _s(r['wo_number']),
       status: status,
-      woStatus: _s(r['_wo_status']).isEmpty ? 'NEW' : _s(r['_wo_status']),
+      // Older AJCore-RA builds sent NEW / INV: both mean OPEN (no invoice posted yet).
+      woStatus: const {'UNPD', 'PAID'}.contains(_s(r['_wo_status'])) ? _s(r['_wo_status']) : 'OPEN',
       propertyRenter: _s(r['_property_renter']),
       address: _s(r['_address']),
       renter: _s(r['_renter_name']),
@@ -170,8 +198,18 @@ class WorkOrder {
     );
   }
 
-  bool get canPost => woStatus == 'NEW' || woStatus == 'INV';
+  bool get canPost => woStatus == 'OPEN';
+  bool get isClosed => status == 'Closed';
   String get payUrl => _s(expense?['pay_url']);
+
+  /// Rentec's own pages (URLs confirmed from Rentec). Its API cannot edit an expense or a work order, so
+  /// "Mark Paid" (change the Bank) and "Close Work Order" happen there.
+  String get transactionUrl {
+    final id = _s(expense?['transaction_id']);
+    return id.isEmpty || id == '0' ? '' : 'https://secure.rentecdirect.com/owners/edit_transaction.php?transaction_id=$id&ref_property_id=${_s(expense?['property_id'])}';
+  }
+
+  String get workOrderUrl => 'https://secure.rentecdirect.com/owners/workorder_edit.php?workorder_id=$workorderId';
   double get expenseAmount => double.tryParse(_s(expense?['amount'])) ?? 0;
 }
 
@@ -185,10 +223,9 @@ const kWoStatusCodes = {
   'Closed': (code: 'CL', label: 'Closed'),
 };
 
-/// AJOps workflow, in order.
+/// AJOps workflow, in order: label shown on the card, and what it means.
 const kWoWorkflow = {
-  'NEW': 'New: no invoice yet',
-  'INV': 'Invoice attached, not posted',
-  'UNPD': 'Posted to Unpaid Invoices',
-  'PAID': 'Paid (moved to a real bank in Rentec)',
+  'OPEN': (label: 'OPEN', hint: 'No invoice posted yet'),
+  'UNPD': (label: 'UNPAID', hint: 'Posted to Unpaid Invoices'),
+  'PAID': (label: 'PAID', hint: 'Paid (moved to a real bank in Rentec)'),
 };

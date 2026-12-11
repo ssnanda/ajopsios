@@ -7,40 +7,44 @@ class WorkOrdersState {
   final List<WorkOrder> all;
   final bool loading;
   final String? error;
-  final String wo; // 'all' or NEW / INV / UNPD / PAID
-  final Set<String> statuses; // Rentec statuses shown; Closed is off by default, like AJOps
+  final String view; // 'open' (not Closed in Rentec), 'pay' (invoice Unpaid) or 'all'
   final String search;
 
   const WorkOrdersState({
     this.all = const [],
     this.loading = true,
     this.error,
-    this.wo = 'all',
-    this.statuses = const {'OpenU', 'OpenA', 'Parts', 'Work', 'Finalized'},
+    this.view = 'open',
     this.search = '',
   });
 
-  WorkOrdersState copyWith({List<WorkOrder>? all, bool? loading, String? error, bool clearError = false, String? wo, Set<String>? statuses, String? search}) =>
+  WorkOrdersState copyWith({List<WorkOrder>? all, bool? loading, String? error, bool clearError = false, String? view, String? search}) =>
       WorkOrdersState(
         all: all ?? this.all,
         loading: loading ?? this.loading,
         error: clearError ? null : (error ?? this.error),
-        wo: wo ?? this.wo,
-        statuses: statuses ?? this.statuses,
+        view: view ?? this.view,
         search: search ?? this.search,
       );
+
+  /// Open = not Closed in Rentec, whatever the invoice state (so Paid-but-open shows "Close WO").
+  /// Needs payment = invoice still Unpaid (Closed ones too).
+  static bool inView(WorkOrder w, String view) => switch (view) {
+        'open' => !w.isClosed,
+        'pay' => w.woStatus == 'UNPD',
+        _ => true,
+      };
 
   List<WorkOrder> get shown {
     final q = search.trim().toLowerCase();
     return all.where((w) {
-      if (!statuses.contains(w.status)) return false;
-      if (wo != 'all' && w.woStatus != wo) return false;
+      if (!inView(w, view)) return false;
       if (q.isEmpty) return true;
       return '${w.number} ${w.propertyRenter} ${w.address} ${w.renter} ${w.issue} ${w.assignedTo}'.toLowerCase().contains(q);
     }).toList();
   }
 
-  int count(String woStatus) => all.where((w) => statuses.contains(w.status) && (woStatus == 'all' || w.woStatus == woStatus)).length;
+  int count(String view) => all.where((w) => inView(w, view)).length;
 }
 
 class WorkOrdersNotifier extends StateNotifier<WorkOrdersState> {
@@ -59,13 +63,8 @@ class WorkOrdersNotifier extends StateNotifier<WorkOrdersState> {
     }
   }
 
-  void setWo(String wo) => state = state.copyWith(wo: wo);
+  void setView(String view) => state = state.copyWith(view: view);
   void setSearch(String q) => state = state.copyWith(search: q);
-  void toggleStatus(String s) {
-    final next = {...state.statuses};
-    if (!next.remove(s)) next.add(s);
-    if (next.isNotEmpty) state = state.copyWith(statuses: next);
-  }
 }
 
 /// Kept alive (not autoDispose): reopening the screen shows the last list at once and refreshes it in the background.

@@ -5,7 +5,7 @@ import 'rentec_api.dart';
 
 /// Post Invoice from a work order, like AJOps' Post: a Rentec expense on the work order's property and vendor,
 /// defaulting to the "Unpaid Invoices" holding bank. AJCore-RA starts the memo with `WO #number` (that tag is how
-/// the work order shows UNPD / PAID) and adds the pay link at the end.
+/// the work order shows UNPAID / PAID) and adds the pay link at the end.
 class PostInvoiceSheet extends StatefulWidget {
   final WorkOrder workOrder;
   const PostInvoiceSheet({super.key, required this.workOrder});

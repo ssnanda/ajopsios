@@ -7,11 +7,13 @@ import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/error_state.dart';
 import '../../core/widgets/loading_indicator.dart';
 import '../../core/widgets/site_chip.dart';
+import 'new_work_order_sheet.dart';
 import 'post_invoice_sheet.dart';
 import 'rentec_api.dart';
 import 'work_orders_provider.dart';
 
-/// Rentec work orders with the AJOps invoice workflow (WO: NEW → INV → UNPD → PAID), like AJOps' Rentec → Work Orders.
+/// Rentec work orders with the AJOps invoice workflow (OPEN → UNPAID → PAID), like AJOps' Rentec → Work Orders.
+/// Each card shows the next step: Attach/Post, Pay + Mark Paid, or Close WO (the last two open Rentec).
 class WorkOrdersScreen extends ConsumerStatefulWidget {
   const WorkOrdersScreen({super.key});
 
@@ -19,21 +21,39 @@ class WorkOrdersScreen extends ConsumerStatefulWidget {
   ConsumerState<WorkOrdersScreen> createState() => _WorkOrdersScreenState();
 }
 
-class _WorkOrdersScreenState extends ConsumerState<WorkOrdersScreen> {
+class _WorkOrdersScreenState extends ConsumerState<WorkOrdersScreen> with WidgetsBindingObserver {
   final _searchCtrl = TextEditingController();
   int? _uploading;
+  // Set when Mark Paid / Close WO opened Rentec: on return to the app, re-read Rentec once so the change shows.
+  bool _refreshOnResume = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // Loads on every open; the spinner shows only when there is no list yet.
     Future.microtask(() => ref.read(workOrdersProvider.notifier).load());
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _refreshOnResume) {
+      _refreshOnResume = false;
+      ref.read(workOrdersProvider.notifier).load(refresh: true);
+    }
+  }
+
+  void _openRentec(String url) {
+    if (url.isEmpty) return;
+    _refreshOnResume = true;
+    launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
   }
 
   void _toast(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
@@ -64,6 +84,14 @@ class _WorkOrdersScreenState extends ConsumerState<WorkOrdersScreen> {
     }
   }
 
+  Future<void> _create() async {
+    final number = await showModalBottomSheet<String>(context: context, isScrollControlled: true, useSafeArea: true, builder: (_) => const NewWorkOrderSheet());
+    if (number != null && mounted) {
+      _toast(number.isEmpty ? 'Work order created.' : 'Work order #$number created.');
+      await ref.read(workOrdersProvider.notifier).load(refresh: true);
+    }
+  }
+
   Future<void> _post(WorkOrder w) async {
     final posted = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, useSafeArea: true, builder: (_) => PostInvoiceSheet(workOrder: w));
     if (posted == true && mounted) {
@@ -80,6 +108,7 @@ class _WorkOrdersScreenState extends ConsumerState<WorkOrdersScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const AjAppBarTitle('Work Orders')),
+      floatingActionButton: FloatingActionButton.extended(onPressed: _create, icon: const Icon(Icons.add_rounded), label: const Text('New')),
       body: Column(
         children: [
           Padding(
@@ -97,41 +126,18 @@ class _WorkOrdersScreenState extends ConsumerState<WorkOrdersScreen> {
               onChanged: (v) { notifier.setSearch(v); setState(() {}); },
             ),
           ),
-          SizedBox(
-            height: 40,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
               children: [
-                for (final wo in ['all', ...kWoWorkflow.keys])
+                for (final v in const [(key: 'open', label: 'Open'), (key: 'pay', label: 'Needs payment'), (key: 'all', label: 'All')])
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
                     child: ChoiceChip(
                       visualDensity: VisualDensity.compact,
-                      label: Text('${wo == 'all' ? 'All' : wo} ${state.count(wo)}'),
-                      tooltip: kWoWorkflow[wo],
-                      selected: state.wo == wo,
-                      onSelected: (_) => notifier.setWo(wo),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          SizedBox(
-            height: 40,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              children: [
-                for (final e in kWoStatusCodes.entries)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: FilterChip(
-                      visualDensity: VisualDensity.compact,
-                      label: Text(e.value.code),
-                      tooltip: e.value.label,
-                      selected: state.statuses.contains(e.key),
-                      onSelected: (_) => notifier.toggleStatus(e.key),
+                      label: Text('${v.label} ${state.count(v.key)}'),
+                      selected: state.view == v.key,
+                      onSelected: (_) => notifier.setView(v.key),
                     ),
                   ),
               ],
@@ -159,6 +165,7 @@ class _WorkOrdersScreenState extends ConsumerState<WorkOrdersScreen> {
                                   onTap: () => showModalBottomSheet(context: context, isScrollControlled: true, useSafeArea: true, builder: (_) => _WorkOrderDetail(w: w)),
                                   onAttach: () => _attach(w),
                                   onPost: () => _post(w),
+                                  onOpenRentec: _openRentec,
                                 );
                               },
                             ),
@@ -171,7 +178,6 @@ class _WorkOrdersScreenState extends ConsumerState<WorkOrdersScreen> {
 }
 
 Color _woColor(String code) => switch (code) {
-      'INV' => Colors.blue,
       'UNPD' => Colors.amber.shade800,
       'PAID' => Colors.green,
       _ => Colors.grey,
@@ -212,7 +218,8 @@ class _WorkOrderCard extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onAttach;
   final VoidCallback onPost;
-  const _WorkOrderCard({required this.w, required this.shaded, required this.uploading, required this.onTap, required this.onAttach, required this.onPost});
+  final void Function(String url) onOpenRentec;
+  const _WorkOrderCard({required this.w, required this.shaded, required this.uploading, required this.onTap, required this.onAttach, required this.onPost, required this.onOpenRentec});
 
   @override
   Widget build(BuildContext context) {
@@ -231,7 +238,7 @@ class _WorkOrderCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  _Pill(w.woStatus + (w.expense != null ? ' ${_money(w.expenseAmount)}' : ''), _woColor(w.woStatus), tooltip: kWoWorkflow[w.woStatus]),
+                  _Pill((kWoWorkflow[w.woStatus]?.label ?? w.woStatus) + (w.expense != null ? ' ${_money(w.expenseAmount)}' : ''), _woColor(w.woStatus), tooltip: kWoWorkflow[w.woStatus]?.hint),
                   const SizedBox(width: 6),
                   Text('#${w.number}', style: const TextStyle(fontWeight: FontWeight.w700)),
                   const SizedBox(width: 6),
@@ -246,11 +253,25 @@ class _WorkOrderCard extends StatelessWidget {
               Row(
                 children: [
                   Expanded(child: Text(w.assignedTo.isEmpty ? 'Unassigned' : w.assignedTo, maxLines: 1, overflow: TextOverflow.ellipsis, style: small)),
+                  // Next step. Unpaid: Pay (vendor's link) + Mark Paid, or "Pay & Mark Paid" with no link.
+                  // Paid but not Closed: Close WO. Both open Rentec (its API cannot edit expenses or work orders).
                   if (w.woStatus == 'UNPD' && w.payUrl.isNotEmpty)
                     TextButton(
                       style: TextButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: Colors.green.shade700),
                       onPressed: () => launchUrl(Uri.parse(w.payUrl), mode: LaunchMode.externalApplication),
                       child: const Text('Pay ↗'),
+                    ),
+                  if (w.woStatus == 'UNPD' && w.transactionUrl.isNotEmpty)
+                    TextButton(
+                      style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                      onPressed: () => onOpenRentec(w.transactionUrl),
+                      child: Text(w.payUrl.isNotEmpty ? 'Mark Paid ↗' : 'Pay & Mark Paid ↗'),
+                    ),
+                  if (w.woStatus == 'PAID' && !w.isClosed)
+                    TextButton(
+                      style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                      onPressed: () => onOpenRentec(w.workOrderUrl),
+                      child: const Text('Close WO ↗'),
                     ),
                   if (w.canPost) ...[
                     TextButton(
@@ -298,14 +319,14 @@ class _WorkOrderDetail extends StatelessWidget {
           Row(children: [
             Text('WO #${w.number}', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
             const SizedBox(width: 8),
-            _Pill(w.woStatus, _woColor(w.woStatus), tooltip: kWoWorkflow[w.woStatus]),
+            _Pill(kWoWorkflow[w.woStatus]?.label ?? w.woStatus, _woColor(w.woStatus), tooltip: kWoWorkflow[w.woStatus]?.hint),
             const SizedBox(width: 6),
             _Pill(st?.code ?? w.status, _statusColor(w.status), tooltip: st?.label),
           ]),
           const SizedBox(height: 8),
           row('Account', w.accountLabel),
           row('Status', st?.label ?? w.status),
-          row('Workflow', kWoWorkflow[w.woStatus] ?? w.woStatus),
+          row('Workflow', kWoWorkflow[w.woStatus]?.hint ?? w.woStatus),
           row('Property', w.address),
           row('Tenant', w.renter),
           row('Issue', w.issue),
