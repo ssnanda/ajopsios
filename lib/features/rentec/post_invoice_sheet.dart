@@ -106,6 +106,7 @@ class _PostInvoiceSheetState extends State<PostInvoiceSheet> {
         'memo': _memo.text.trim(),
         if (link.isNotEmpty) 'pay_link': link,
         'wo_number': w.number,
+        'workorder_id': '${w.workorderId}', // AJCore-RA adds the "invoice posted" note to this work order
       });
       // The expense is saved; a failed upload is reported without undoing it.
       for (var i = 0; i < _files.length; i++) {
