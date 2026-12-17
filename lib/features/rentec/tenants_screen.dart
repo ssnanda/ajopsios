@@ -269,6 +269,8 @@ class _ResultFormState extends State<_ResultForm> {
     ('court', 'Court date / refiled'),
   ];
   final _note = TextEditingController();
+  final _room = TextEditingController();
+  String _time = '';
   final _today = todayIso();
   late String _judged;
   String _status = '';
@@ -286,14 +288,24 @@ class _ResultFormState extends State<_ResultForm> {
   @override
   void dispose() {
     _note.dispose();
+    _room.dispose();
     super.dispose();
   }
 
-  /// First day to ask for the writ: 10 days to appeal, and past a weekend.
+  /// Weekdays the NC courts are closed. Same list as AJOps (evictionStatus.ts): add each new year in both.
+  static const _courtHolidays = {
+    '2026-11-11', '2026-11-26', '2026-11-27', '2026-12-24', '2026-12-25', '2026-12-28', //
+    '2027-01-01', '2027-01-18', '2027-03-26', '2027-05-31', '2027-07-05', '2027-09-06', '2027-11-11', '2027-11-25',
+    '2027-11-26', '2027-12-23', '2027-12-24', '2027-12-27', //
+    '2028-01-03', '2028-01-17', '2028-04-14', '2028-05-29', '2028-07-04', '2028-09-04', '2028-11-10', '2028-11-23',
+    '2028-11-24', '2028-12-22', '2028-12-25', '2028-12-26',
+  };
+
+  /// First day to ask for the writ: 10 days to appeal, then the next day the court is open.
   static String _writFrom(String judged) {
     final from = DateTime.parse(judged);
     var day = DateTime(from.year, from.month, from.day + 10);
-    while (day.weekday > DateTime.friday) {
+    while (day.weekday > DateTime.friday || _courtHolidays.contains(DateField.iso(day))) {
       day = DateTime(day.year, day.month, day.day + 1);
     }
     return DateField.iso(day);
@@ -301,16 +313,22 @@ class _ResultFormState extends State<_ResultForm> {
 
   void _choose(String status) => setState(() {
         final now = DateTime.now();
+        final waiting = widget.current.kind == 'court' && widget.current.date != 'new-filing';
         _status = status;
         _date = switch (status) {
           'judgment' => _writFrom(_judged),
           'writ' => _today,
           'hold' => DateField.iso(DateTime(now.year, now.month, now.day + 10)),
+          'court' when waiting => widget.current.date,
           _ => '',
         };
+        // To add or correct the time and room of the date it already has.
+        _time = status == 'court' && waiting ? widget.current.time : '';
+        _room.text = status == 'court' && waiting ? widget.current.room : '';
       });
 
   bool get _unchanged => _status == 'continued' && _date == widget.current.courtDay;
+  bool get _toCourt => _status == 'continued' || _status == 'court';
   bool get _needsDate => const {'continued', 'judgment', 'hold', 'writ'}.contains(_status);
   bool get _ready => _status.isNotEmpty && !_unchanged && (!_needsDate || _date.isNotEmpty) && !_saving;
 
@@ -326,6 +344,8 @@ class _ResultFormState extends State<_ResultForm> {
         date: _status == 'court' && _date.isEmpty ? 'new-filing' : _date,
         judged: _status == 'judgment' ? _judged : '',
         note: _note.text.trim(),
+        time: _toCourt && _date.isNotEmpty ? _time : '',
+        room: _toCourt && _date.isNotEmpty ? _room.text.trim() : '',
       );
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
@@ -380,8 +400,36 @@ class _ResultFormState extends State<_ResultForm> {
             onChanged: (d) => setState(() => _date = d),
           ),
           if (_status == 'judgment')
-            Padding(padding: const EdgeInsets.only(top: 4), child: Text('10 days, past a weekend. Check court holidays.', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant))),
-          if (_unchanged) Padding(padding: const EdgeInsets.only(top: 4), child: Text('Same as the current date.', style: TextStyle(fontSize: 12, color: kAlertColor))),
+            Padding(padding: const EdgeInsets.only(top: 4), child: Text(_date.compareTo('2029') < 0 ? '10 days, past weekends and court holidays.' : '10 days, past a weekend. Check court holidays.', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant))),
+          if (_unchanged) Padding(padding: const EdgeInsets.only(top: 4), child: Text('Same as the current date. For time or room only, pick Court date / refiled.', style: TextStyle(fontSize: 12, color: kAlertColor))),
+        ],
+        if (_toCourt && _date.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(
+              child: InkWell(
+                onTap: () async {
+                  final parts = _time.split(':');
+                  final picked = await showTimePicker(
+                    context: context,
+                    initialTime: parts.length == 2 ? TimeOfDay(hour: int.parse(parts[0]), minute: int.parse(parts[1])) : const TimeOfDay(hour: 9, minute: 0),
+                  );
+                  if (picked != null && mounted) setState(() => _time = '${'${picked.hour}'.padLeft(2, '0')}:${'${picked.minute}'.padLeft(2, '0')}');
+                },
+                child: InputDecorator(
+                  isEmpty: _time.isEmpty,
+                  decoration: InputDecoration(
+                    labelText: 'Time',
+                    isDense: true,
+                    suffixIcon: _time.isEmpty ? const Icon(Icons.schedule_rounded, size: 18) : IconButton(icon: const Icon(Icons.clear_rounded), onPressed: () => setState(() => _time = '')),
+                  ),
+                  child: Text(_time.isEmpty ? '' : TenantCase.clockText(_time)),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(child: TextField(controller: _room, maxLength: 40, decoration: const InputDecoration(labelText: 'Courtroom', isDense: true, counterText: ''))),
+          ]),
         ],
         const SizedBox(height: 10),
         TextField(controller: _note, minLines: 1, maxLines: 4, textCapitalization: TextCapitalization.sentences, decoration: const InputDecoration(labelText: 'Note', isDense: true)),

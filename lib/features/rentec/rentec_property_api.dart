@@ -117,7 +117,7 @@ class RentecPropertyApi {
   }
 
   /// Records a result for everyone in [members] who has a case, as Tenants in AJOps does. Returns the new list.
-  Future<CaseList> saveCase(List<Tenant> members, {required String status, String date = '', String judged = '', String note = ''}) async {
+  Future<CaseList> saveCase(List<Tenant> members, {required String status, String date = '', String judged = '', String note = '', String time = '', String room = ''}) async {
     final current = await caseList();
     if (current.problem.isNotEmpty) throw ApiException(statusCode: 0, message: current.problem);
     // A tenant without a case would be added to the list, which needs their full Rentec record: only AJOps does that.
@@ -126,7 +126,7 @@ class RentecPropertyApi {
     final resp = await AjopsApi.instance.post(
       _listPath,
       {
-        'change': {'status': status, 'date': date, 'judged': judged, 'note': note},
+        'change': {'status': status, 'date': date, 'judged': judged, 'note': note, 'time': time, 'room': room},
         'tenants': [
           for (final t in held) {'account': t.account, 'label': '', 'renterId': t.renterId, 'key': t.key, 'name': t.name, 'properties': const [], 'row': const <String, dynamic>{}},
         ],
@@ -314,7 +314,11 @@ class TenantCase {
   /// Court date it had before it was continued or given time.
   final String from;
   final String note;
-  const TenantCase(this.date, this.status, this.judged, this.from, this.note);
+
+  /// Of the court date it is waiting for: HH:MM (24-hour), and the courtroom.
+  final String time;
+  final String room;
+  const TenantCase(this.date, this.status, this.judged, this.from, this.note, {this.time = '', this.room = ''});
 
   /// Court date, or the day of the judgment; '' while there is none.
   String get courtDay {
@@ -324,7 +328,7 @@ class TenantCase {
 
   factory TenantCase.fromJson(Map json) {
     final stage = json['stage'] is Map ? json['stage'] as Map : const {};
-    return TenantCase(_s(json['date']), _s(stage['status']), _s(stage['judged']), _s(stage['from']), _s(json['note']));
+    return TenantCase(_s(json['date']), _s(stage['status']), _s(stage['judged']), _s(stage['from']), _s(json['note']), time: _s(json['time']), room: _s(json['room']));
   }
 
   /// court | judgment | writ | hold | closed
@@ -347,12 +351,21 @@ class TenantCase {
     };
   }
 
+  /// "9:00 AM · Courtroom 5A"; '' when neither is known.
+  String get hearing => [if (time.isNotEmpty) clockText(time), if (room.isNotEmpty) 'Courtroom $room'].join(' · ');
+
+  static String clockText(String time) {
+    final parts = time.split(':');
+    final hour = int.tryParse(parts.first) ?? 0;
+    return '${hour % 12 == 0 ? 12 : hour % 12}:${parts.last} ${hour < 12 ? 'AM' : 'PM'}';
+  }
+
   String get text => switch (kind) {
         'judgment' => 'File writ ${longDay(date)}',
         'writ' => 'Writ filed ${longDay(date)}',
         'hold' => 'Giving time to ${longDay(date)}',
         'closed' => status == 'dismissed' ? 'Dismissed' : 'Closed',
-        _ => _noDate ? 'New filing' : '${status == 'continued' ? 'Continued to' : 'Court'} ${longDay(date)}',
+        _ => _noDate ? 'New filing' : '${status == 'continued' ? 'Continued to' : 'Court'} ${longDay(date)}${hearing.isEmpty ? '' : ', $hearing'}',
       };
 }
 
