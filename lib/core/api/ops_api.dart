@@ -513,19 +513,15 @@ class OpsApi {
   // ── Customers ────────────────────────────────────────────────────────────
 
   Future<List<Customer>> getCustomers({String? search}) async {
-    final resp = await ApiClient.instance.dio.get(
-      ApiEndpoints.customers,
-      queryParameters: {
-        if (search != null && search.isNotEmpty) 'search': search,
-        'per_page': '500',
-      },
-    );
+    // AJCore returns every customer and ignores a search, so it is applied here.
+    final resp = await ApiClient.instance.dio.get(ApiEndpoints.customers);
     final data = resp.data;
     final list = data is Map
         ? (data['customers'] as List<dynamic>? ?? const [])
         : (data is List ? data : const <dynamic>[]);
     return list
         .map((e) => Customer.fromJson(e as Map<String, dynamic>))
+        .where((c) => c.matches(search ?? ''))
         .toList();
   }
 

@@ -11,18 +11,44 @@ import '../widgets/sync_all_tile.dart';
 class MoreScreen extends ConsumerWidget {
   const MoreScreen({super.key});
 
-  // module = the route key the site must offer (null = always shown).
-  static const _items = [
-    (label: 'Customers', icon: Icons.people_alt_rounded, path: '/customers', module: 'customers'),
-    (label: 'Start inspection', icon: Icons.fact_check_rounded, path: '/inspect', module: 'communities'),
-    (label: 'Communities', icon: Icons.apartment_rounded, path: '/communities', module: 'communities'),
-    (label: 'Leads', icon: Icons.person_search_rounded, path: '/leads', module: 'leads'),
-    (label: 'Pipeline', icon: Icons.move_to_inbox_rounded, path: '/pipeline', module: 'gmail-intake'),
-    (label: 'Postal Mail', icon: Icons.markunread_mailbox_outlined, path: '/mail', module: 'mail'),
-    (label: 'AJPhone', icon: Icons.phone_in_talk_rounded, path: '/ajphone', module: 'ajphone'),
-    (label: 'Email Log', icon: Icons.mark_email_read_outlined, path: '/email-log', module: 'emails'),
-    (label: 'Settings', icon: Icons.settings_outlined, path: '/settings', module: 'settings'),
-    (label: 'About', icon: Icons.info_outline_rounded, path: '/about', module: null),
+  // Grouped like the AJOps sidebar. module = the route key the site must offer (null = always shown).
+  static const List<({String title, List<({String label, IconData icon, String path, String? module})> items})> _sections = [
+    (
+      title: 'Sales',
+      items: [
+        (label: 'Customers', icon: Icons.people_alt_rounded, path: '/customers', module: 'customers'),
+        (label: 'Leads', icon: Icons.person_search_rounded, path: '/leads', module: 'leads'),
+        (label: 'AJPhone', icon: Icons.phone_in_talk_rounded, path: '/ajphone', module: 'ajphone'),
+      ],
+    ),
+    (
+      title: 'Property',
+      items: [
+        (label: 'Start inspection', icon: Icons.fact_check_rounded, path: '/inspect', module: 'communities'),
+        (label: 'Communities', icon: Icons.apartment_rounded, path: '/communities', module: 'communities'),
+        (label: 'Tenants', icon: Icons.home_work_rounded, path: '/tenants', module: 'rentec'),
+        (label: 'Leases', icon: Icons.event_busy_rounded, path: '/leases', module: 'leases'),
+        (label: 'Work Orders', icon: Icons.build_circle_outlined, path: '/work-orders', module: 'rentec'),
+        (label: 'CMRA', icon: Icons.markunread_mailbox_rounded, path: '/cmra', module: 'cmra'),
+        (label: 'Guest Log', icon: Icons.badge_outlined, path: '/guest-log', module: 'guest-log'),
+        (label: 'Reservations', icon: Icons.event_available_rounded, path: '/reservations', module: 'reservations'),
+      ],
+    ),
+    (
+      title: 'Inbox',
+      items: [
+        (label: 'Pipeline', icon: Icons.move_to_inbox_rounded, path: '/pipeline', module: 'gmail-intake'),
+        (label: 'Postal Mail', icon: Icons.markunread_mailbox_outlined, path: '/mail', module: 'mail'),
+      ],
+    ),
+    (
+      title: 'Admin',
+      items: [
+        (label: 'Email Log', icon: Icons.mark_email_read_outlined, path: '/email-log', module: 'emails'),
+        (label: 'Settings', icon: Icons.settings_outlined, path: '/settings', module: 'settings'),
+        (label: 'About', icon: Icons.info_outline_rounded, path: '/about', module: null),
+      ],
+    ),
   ];
 
   @override
@@ -34,7 +60,11 @@ class MoreScreen extends ConsumerWidget {
     final loading = modulesAsync.isLoading;
     // HOA sites: communities replace customers.
     final hoa = modules != null && modules.contains('communities');
-    final items = _items.where((i) => (!hoa || i.path != '/customers') && (i.module == null || (!loading && (modules == null || modules.contains(i.module))))).toList();
+    // These need AJCore-RA: not offered on a site that does not say what it has.
+    const raOnly = {'rentec', 'leases', 'cmra', 'guest-log'};
+    const notHoa = {'/customers', '/reservations'};
+    bool offered(({String label, IconData icon, String path, String? module}) i) =>
+        (!hoa || !notHoa.contains(i.path)) && (i.module == null || (!loading && (modules == null ? !raOnly.contains(i.module) : modules.contains(i.module))));
 
     return Scaffold(
       appBar: AppBar(title: const AjAppBarTitle('More')),
@@ -44,15 +74,22 @@ class MoreScreen extends ConsumerWidget {
           const Divider(height: 1),
           const SyncAllTile(),
           const Divider(height: 1),
-          for (final item in items) ...[
-            ListTile(
-              leading: Icon(item.icon),
-              title: Text(item.label),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => context.push(item.path),
-            ),
-            const Divider(height: 1),
-          ],
+          for (final section in _sections)
+            if (section.items.any(offered)) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 2),
+                child: Text(section.title, style: Theme.of(context).textTheme.labelLarge),
+              ),
+              for (final item in section.items.where(offered))
+                ListTile(
+                  dense: true,
+                  leading: Icon(item.icon),
+                  title: Text(item.label, style: const TextStyle(fontSize: 15)),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => context.push(item.path),
+                ),
+              const Divider(height: 1),
+            ],
         ],
       ),
     );

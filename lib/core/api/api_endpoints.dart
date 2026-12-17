@@ -74,6 +74,7 @@ class ApiEndpoints {
 
   // ── Rentec (AJCore-RA sites only) ────────────────────────────────────────
   static const String rentec = '/ops/rentec';
+  static const String leases = '/ops/suite-leases';
 
   // ── Mail ─────────────────────────────────────────────────────────────────
   static const String mail = '/ops/mail';

@@ -24,7 +24,12 @@ import '../features/mail/screens/mail_screen.dart';
 import '../features/more/screens/about_screen.dart';
 import '../features/more/screens/more_screen.dart';
 import '../features/service_requests/screens/service_requests_screen.dart';
+import '../features/cmra/cmra_screen.dart';
+import '../features/guest_log/guest_log_screen.dart';
+import '../features/rentec/leases_screen.dart';
+import '../features/rentec/tenants_screen.dart';
 import '../features/rentec/work_orders_screen.dart';
+import '../features/reservations/reservations_screen.dart';
 import 'shell_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
@@ -189,6 +194,26 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/work-orders',
             builder: (context, state) => const WorkOrdersScreen(),
+          ),
+          GoRoute(
+            path: '/tenants',
+            builder: (context, state) => const TenantsScreen(),
+          ),
+          GoRoute(
+            path: '/leases',
+            builder: (context, state) => const LeasesScreen(),
+          ),
+          GoRoute(
+            path: '/cmra',
+            builder: (context, state) => const CmraScreen(),
+          ),
+          GoRoute(
+            path: '/guest-log',
+            builder: (context, state) => const GuestLogScreen(),
+          ),
+          GoRoute(
+            path: '/reservations',
+            builder: (context, state) => const ReservationsScreen(),
           ),
           GoRoute(
             path: '/ajphone',

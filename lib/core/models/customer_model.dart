@@ -21,6 +21,9 @@ class Customer {
   serviceTypes; // active subscription / local-contract service names
   final String partnerKey; // '' = none (Alliance VO, OPUS, ...)
   final String customerKind; // e.g. 'suite_client'
+  final String businessName;
+  final String individualName;
+  final String pmb;
 
   const Customer({
     required this.stripeCustomerId,
@@ -35,6 +38,9 @@ class Customer {
     this.serviceTypes = const [],
     this.partnerKey = '',
     this.customerKind = '',
+    this.businessName = '',
+    this.individualName = '',
+    this.pmb = '',
   });
 
   factory Customer.fromJson(Map<String, dynamic> json) {
@@ -57,6 +63,9 @@ class Customer {
           const [],
       partnerKey: json['partner_key']?.toString() ?? '',
       customerKind: _kindOf(json['metadata']),
+      businessName: json['business_name']?.toString() ?? '',
+      individualName: json['individual_name']?.toString() ?? '',
+      pmb: json['pmb_number']?.toString() ?? '',
     );
   }
 
@@ -94,6 +103,18 @@ class Customer {
     return '';
   }
 
+  /// [query] in a name, email, customer # or PMB, or (4 digits and up) in the phone number.
+  bool matches(String query) {
+    final q = query.trim().toLowerCase();
+    final digits = q.replaceAll(RegExp(r'\D'), '');
+    return '$name $businessName $individualName $email $customerNumber $pmb'
+            .toLowerCase()
+            .contains(q) ||
+        (digits.length >= 4 &&
+            !q.contains(RegExp(r'[a-z@]')) &&
+            phone.replaceAll(RegExp(r'\D'), '').contains(digits));
+  }
+
   String get displayName =>
       name.isNotEmpty ? name : (email.isNotEmpty ? email : stripeCustomerId);
 
@@ -112,15 +133,17 @@ class CustomerDetail {
   final Customer customer;
   final String businessName;
   final String individualName;
-  final List<CustomerSubscription> subscriptions;
+  final List<CustomerService> services;
   final List<CustomerServiceRequestSummary> serviceRequests;
+  final List<CustomerPayment> payments; // newest first
 
   const CustomerDetail({
     required this.customer,
     required this.businessName,
     required this.individualName,
-    required this.subscriptions,
+    required this.services,
     required this.serviceRequests,
+    required this.payments,
   });
 
   factory CustomerDetail.fromJson(Map<String, dynamic> json) {
@@ -129,9 +152,19 @@ class CustomerDetail {
       customer: Customer.fromJson(customerJson),
       businessName: customerJson['business_name'] as String? ?? '',
       individualName: customerJson['individual_name'] as String? ?? '',
-      subscriptions: (json['subscriptions'] as List<dynamic>? ?? [])
-          .map((e) => CustomerSubscription.fromJson(e as Map<String, dynamic>))
-          .toList(),
+      // json['subscriptions'] are raw Stripe rows without a name; 'services' is what the web shows.
+      services: [
+        for (final e
+            in ((json['services'] as Map?)?['subscriptions'] as List?) ??
+                const [])
+          CustomerService.fromJson(e as Map),
+        for (final e in (json['tracking_services'] as List?) ?? const [])
+          CustomerService.fromJson(e as Map),
+      ],
+      payments: [
+        for (final e in (json['transactions'] as List?) ?? const [])
+          CustomerPayment.fromJson(e as Map),
+      ]..sort((a, b) => b.sortDate.compareTo(a.sortDate)),
       serviceRequests: (json['service_requests'] as List<dynamic>? ?? [])
           .map(
             (e) => CustomerServiceRequestSummary.fromJson(
@@ -143,26 +176,47 @@ class CustomerDetail {
   }
 }
 
-class CustomerSubscription {
-  final String id;
+/// "2026-12-18 09:00:00" as "12/18/2026"; anything else as it is.
+String _day(dynamic value) {
+  final text = value?.toString() ?? '';
+  final d = text.length < 10 ? null : DateTime.tryParse(text.substring(0, 10));
+  return d == null ? text : '${d.month}/${d.day}/${d.year}';
+}
+
+class CustomerService {
+  final String name;
+  final String price;
   final String status;
-  final String priceLabel;
+  final String nextBilling;
 
-  const CustomerSubscription({
-    required this.id,
-    required this.status,
-    required this.priceLabel,
-  });
+  CustomerService.fromJson(Map json)
+    : name = json['service_name']?.toString() ?? 'Service',
+      price = _price(json),
+      status = json['status']?.toString() ?? '',
+      nextBilling = _day(json['next_billing_date']);
 
-  factory CustomerSubscription.fromJson(Map<String, dynamic> json) =>
-      CustomerSubscription(
-        id: json['id']?.toString() ?? '',
-        status: json['status'] as String? ?? '',
-        priceLabel:
-            (json['price_label'] ?? json['product_name'] ?? json['nickname'])
-                ?.toString() ??
-            'Subscription',
-      );
+  static String _price(Map json) {
+    final price = json['price']?.toString() ?? '';
+    final amount = (json['amount']?.toString() ?? '').replaceFirst(r'$', '');
+    return price.isNotEmpty || amount.isEmpty ? price : '\$$amount';
+  }
+}
+
+class CustomerPayment {
+  final double amount;
+  final String description;
+  final String status;
+  final String date;
+  final String sortDate;
+
+  CustomerPayment.fromJson(Map json)
+    : amount = double.tryParse(json['amount']?.toString() ?? '') ?? 0,
+      description = json['description']?.toString() ?? '',
+      status = (json['refund_status']?.toString() ?? '').contains('refunded')
+          ? json['refund_status'].toString()
+          : json['status']?.toString() ?? '',
+      date = _day(json['transaction_date']),
+      sortDate = json['transaction_date']?.toString() ?? '';
 }
 
 class CustomerServiceRequestSummary {
@@ -184,7 +238,8 @@ class CustomerServiceRequestSummary {
       CustomerServiceRequestSummary(
         id: int.tryParse(json['id']?.toString() ?? '0') ?? 0,
         requestNumber: json['service_request_number'] as String? ?? '',
-        serviceName: json['service_name'] as String? ?? '',
+        serviceName:
+            (json['service_name'] ?? json['title'])?.toString() ?? '',
         status: json['status'] as String? ?? '',
         serviceStatus: json['service_status'] as String? ?? '',
       );

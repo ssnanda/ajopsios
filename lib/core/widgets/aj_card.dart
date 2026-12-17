@@ -5,12 +5,14 @@ class AjCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry? padding;
   final VoidCallback? onTap;
+  final Color? borderColor;
 
   const AjCard({
     super.key,
     required this.child,
     this.padding,
     this.onTap,
+    this.borderColor,
   });
 
   @override
@@ -21,8 +23,8 @@ class AjCard extends StatelessWidget {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(
-          color: theme.colorScheme.outlineVariant,
-          width: 1,
+          color: borderColor ?? theme.colorScheme.outlineVariant,
+          width: borderColor == null ? 1 : 2,
         ),
       ),
       child: InkWell(
@@ -45,6 +47,9 @@ class AjStatCard extends StatelessWidget {
   final Color? accentColor;
   final VoidCallback? onTap;
 
+  /// Red number and border: something here needs attention.
+  final bool alert;
+
   const AjStatCard({
     super.key,
     required this.label,
@@ -52,15 +57,18 @@ class AjStatCard extends StatelessWidget {
     required this.icon,
     this.accentColor,
     this.onTap,
+    this.alert = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final red = theme.brightness == Brightness.dark ? Colors.red.shade300 : Colors.red.shade700;
     final accent = accentColor ?? theme.colorScheme.primary;
 
     return AjCard(
       onTap: onTap,
+      borderColor: alert ? red : null,
       padding: const EdgeInsets.all(10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -82,7 +90,7 @@ class AjStatCard extends StatelessWidget {
               value,
               style: theme.textTheme.titleLarge?.copyWith(
                 fontWeight: FontWeight.w700,
-                color: theme.colorScheme.onSurface,
+                color: alert ? red : theme.colorScheme.onSurface,
               ),
             ),
             const SizedBox(height: 1),

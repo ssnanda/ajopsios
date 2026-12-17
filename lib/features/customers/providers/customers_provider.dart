@@ -94,12 +94,13 @@ class CustomersState {
 
   int partnerCount(String key) => customers.where((c) => _matchesService(c, serviceFilter) && (key.isEmpty || c.partnerKey == key)).length;
 
-  bool get filtered => serviceFilter != 'all' || partnerFilter.isNotEmpty;
 
   // customer_number is a fixed-width "YYYY-MM-NNNN" string assigned at creation time — sorting
   // it descending as a string puts the most recently created customers first.
   List<Customer> get visible {
-    final list = customers.where((c) => _matchesService(c, serviceFilter) && (partnerFilter.isEmpty || c.partnerKey == partnerFilter)).toList();
+    final list = customers
+        .where((c) => search.trim().isEmpty ? _matchesService(c, serviceFilter) && (partnerFilter.isEmpty || c.partnerKey == partnerFilter) : c.matches(search))
+        .toList();
     list.sort((a, b) => b.customerNumber.compareTo(a.customerNumber));
     return list;
   }
@@ -115,7 +116,7 @@ class CustomersNotifier extends StateNotifier<CustomersState> {
   Future<void> load() async {
     state = state.copyWith(loading: true, clearError: true);
     try {
-      final customers = await _api.getCustomers(search: state.search.isEmpty ? null : state.search);
+      final customers = await _api.getCustomers();
       state = state.copyWith(customers: customers, loading: false);
       // Filter inputs are optional extras: a failure here just leaves those rows out.
       final features = await _api.getCustomerFeatures().catchError((_) => (partners: false, registeredAgent: true));
@@ -134,16 +135,13 @@ class CustomersNotifier extends StateNotifier<CustomersState> {
     }
   }
 
-  void setSearch(String value) {
-    state = state.copyWith(search: value);
-    load();
-  }
+  /// AJCore always returns the whole list and has no search, so this filters what is loaded.
+  void setSearch(String value) => state = state.copyWith(search: value);
 
   void setServiceFilter(String value) => state = state.copyWith(serviceFilter: value);
 
   void setPartnerFilter(String value) => state = state.copyWith(partnerFilter: value);
 
-  void clearFilters() => state = state.copyWith(serviceFilter: 'all', partnerFilter: '');
 }
 
 final customersProvider = StateNotifierProvider.autoDispose<CustomersNotifier, CustomersState>(

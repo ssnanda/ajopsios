@@ -1,12 +1,13 @@
-import '../../../core/widgets/site_chip.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/models/customer_model.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/error_state.dart';
 import '../../../core/widgets/loading_indicator.dart';
+import '../../../core/widgets/site_chip.dart';
+import '../../../core/widgets/tab_widgets.dart';
 import '../providers/customers_provider.dart';
-import 'customer_detail_screen.dart';
+import 'customer_sheet.dart';
 
 class CustomersScreen extends ConsumerStatefulWidget {
   const CustomersScreen({super.key});
@@ -31,149 +32,70 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
     final visible = state.visible;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const AjAppBarTitle('Customers'),
-      ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-            child: TextField(
-              controller: _searchCtrl,
-              decoration: InputDecoration(
-                hintText: 'Search name, email, customer #...',
-                prefixIcon: const Icon(Icons.search_rounded),
-                isDense: true,
-                suffixIcon: _searchCtrl.text.isEmpty
-                    ? null
-                    : IconButton(
-                        icon: const Icon(Icons.clear_rounded),
-                        onPressed: () {
-                          _searchCtrl.clear();
-                          notifier.setSearch('');
-                        },
-                      ),
+      appBar: AppBar(title: const AjAppBarTitle('Customers')),
+      body: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+          child: Row(children: [
+            Expanded(child: TabSearchField(controller: _searchCtrl, hint: 'Name, phone, email, PMB…', onChanged: () => notifier.setSearch(_searchCtrl.text))),
+            if (state.showPartners)
+              PopupMenuButton<String>(
+                tooltip: 'Partner',
+                icon: Badge(isLabelVisible: state.partnerFilter.isNotEmpty, child: const Icon(Icons.handshake_outlined)),
+                initialValue: state.partnerFilter,
+                onSelected: notifier.setPartnerFilter,
+                itemBuilder: (_) => [
+                  for (final p in [(key: '', name: 'All partners'), ...state.partners]) PopupMenuItem(value: p.key, child: Text('${p.name}  ${state.partnerCount(p.key)}')),
+                ],
               ),
-              onSubmitted: notifier.setSearch,
-            ),
-          ),
-          // Same two filter rows as AJOps (Partner, Service), kept small: one scrolling line each.
-          if (state.showPartners)
-            _FilterRow(
-              label: 'Partner',
-              chips: [
-                for (final t in [(key: '', name: 'All'), ...state.partners])
-                  _MiniChip(
-                    label: '${t.name} ${state.partnerCount(t.key)}',
-                    selected: state.partnerFilter == t.key,
-                    dim: state.partnerCount(t.key) == 0 && state.partnerFilter != t.key,
-                    onTap: () => notifier.setPartnerFilter(t.key),
-                  ),
-              ],
-            ),
-          _FilterRow(
-            label: 'Service',
-            chips: [
-              for (final f in serviceFilters)
-                if (state.showSubscriptionTypes || !const {'ra', 'vo', 'none'}.contains(f.$1))
-                  _MiniChip(
-                    label: '${f.$2} ${state.serviceCount(f.$1)}',
-                    selected: state.serviceFilter == f.$1,
-                    dim: state.serviceCount(f.$1) == 0 && state.serviceFilter != f.$1,
-                    onTap: () => notifier.setServiceFilter(f.$1),
-                  ),
-            ],
-          ),
-          if (state.filtered)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 2, 16, 0),
-              child: Row(children: [
-                Text('Showing ${visible.length}', style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
-                const SizedBox(width: 10),
-                GestureDetector(
-                  onTap: notifier.clearFilters,
-                  child: Text('Clear all', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.primary)),
-                ),
-              ]),
-            ),
-          const SizedBox(height: 4),
-          Expanded(
-            child: state.loading
-                ? const AjLoadingIndicator()
-                : state.error != null
-                    ? ErrorState(message: state.error!, onRetry: notifier.load)
-                    : visible.isEmpty
-                        ? const EmptyState(icon: Icons.people_outline_rounded, title: 'No customers', subtitle: 'Nothing matches the current search.')
-                        : RefreshIndicator(
-                            onRefresh: notifier.load,
-                            child: ListView.separated(
-                              padding: const EdgeInsets.all(12),
+          ]),
+        ),
+        // A search looks through every customer, so the filters rest meanwhile.
+        ChipRow(
+          selected: state.search.trim().isEmpty ? state.serviceFilter : '',
+          onSelect: (key) {
+            _searchCtrl.clear();
+            notifier.setSearch('');
+            notifier.setServiceFilter(key);
+          },
+          options: [
+            for (final f in serviceFilters)
+              if ((state.showSubscriptionTypes || !const {'ra', 'vo', 'none'}.contains(f.$1)) && (state.serviceCount(f.$1) > 0 || f.$1 == 'all' || f.$1 == state.serviceFilter))
+                ChipOption(f.$1, f.$2, count: state.serviceCount(f.$1)),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Expanded(
+          child: state.loading && state.customers.isEmpty
+              ? const AjLoadingIndicator()
+              : state.error != null && state.customers.isEmpty
+                  ? ErrorState(message: state.error!, onRetry: notifier.load)
+                  : RefreshIndicator(
+                      onRefresh: () async {
+                        await notifier.load();
+                        final problem = ref.read(customersProvider).error;
+                        if (problem != null && context.mounted) toast(context, problem);
+                      },
+                      child: visible.isEmpty
+                          ? ListView(children: const [SizedBox(height: 60), EmptyState(icon: Icons.people_outline_rounded, title: 'No customers here')])
+                          : ListView.separated(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                              padding: const EdgeInsets.fromLTRB(12, 2, 12, 28),
                               itemCount: visible.length,
-                              separatorBuilder: (_, _) => const SizedBox(height: 10),
-                              itemBuilder: (context, i) {
-                                final c = visible[i];
-                                return _CustomerCard(
-                                  customer: c,
-                                  onTap: () => Navigator.of(context).push(
-                                    MaterialPageRoute(builder: (_) => CustomerDetailScreen(customer: c)),
-                                  ),
-                                );
-                              },
+                              separatorBuilder: (_, _) => const SizedBox(height: 8),
+                              itemBuilder: (context, i) => _CustomerCard(
+                                customer: visible[i],
+                                onTap: () => showDetailSheet<void>(
+                                  context,
+                                  (_, scroll) => CustomerSheet(customer: visible[i], scroll: scroll, registeredAgent: state.showSubscriptionTypes),
+                                  size: 0.85,
+                                ),
+                              ),
                             ),
-                          ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _FilterRow extends StatelessWidget {
-  final String label;
-  final List<Widget> chips;
-  const _FilterRow({required this.label, required this.chips});
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 32,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        children: [
-          Center(
-            child: Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: Text(label.toUpperCase(), style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 1, color: Colors.grey.shade500)),
-            ),
-          ),
-          ...chips,
-        ],
-      ),
-    );
-  }
-}
-
-class _MiniChip extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final bool dim;
-  final VoidCallback onTap;
-  const _MiniChip({required this.label, required this.selected, required this.onTap, this.dim = false});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 6),
-      child: FilterChip(
-        label: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: dim ? Colors.grey.shade400 : null)),
-        selected: selected,
-        showCheckmark: false,
-        onSelected: dim ? null : (_) => onTap(),
-        visualDensity: const VisualDensity(horizontal: -3, vertical: -3),
-        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        padding: const EdgeInsets.symmetric(horizontal: 2),
-      ),
+                    ),
+        ),
+      ]),
     );
   }
 }
@@ -185,80 +107,42 @@ class _CustomerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = customer;
+    final scheme = Theme.of(context).colorScheme;
+    final digits = c.phone.replaceAll(RegExp(r'\D'), '');
+    // The name that is not already the title: the person behind a company, or the company of a person.
+    final other = [c.businessName, c.individualName].firstWhere((n) => n.isNotEmpty && n.toLowerCase() != c.displayName.toLowerCase(), orElse: () => '');
+    final line = [other, if (c.phone.isNotEmpty) c.phone else if (c.email != c.displayName) c.email].where((t) => t.isNotEmpty).join(' · ');
     return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: Colors.grey.shade200)),
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(customer.displayName, style: const TextStyle(fontWeight: FontWeight.w700)),
-                    if (customer.email.isNotEmpty)
-                      Text(customer.email, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        _StatusBadge(status: customer.portalStatus),
-                        for (final service in customer.serviceTypes) _ServiceBadge(label: service),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const Icon(Icons.chevron_right_rounded, color: Colors.grey),
-            ],
-          ),
+          padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+          child: Row(children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(c.displayName, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                if (line.isNotEmpty) Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                if (c.serviceTypes.isNotEmpty || c.pmb.isNotEmpty || const {'disabled', 'archived'}.contains(c.portalStatus))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 5),
+                    child: Wrap(spacing: 5, runSpacing: 4, children: [
+                      if (c.pmb.isNotEmpty) Pill('PMB ${c.pmb.replaceFirst(RegExp(r'^\s*pmb[\s#:.-]*', caseSensitive: false), '')}', scheme.primary),
+                      for (final s in c.serviceTypes) Pill(s, Colors.blue.shade700),
+                      // Portal on, or no login at all, is the normal case and only adds noise.
+                      if (const {'disabled', 'archived'}.contains(c.portalStatus)) Pill(portalLabel(c.portalStatus), Colors.orange.shade800),
+                    ]),
+                  ),
+              ]),
+            ),
+            if (digits.length >= 7) ...[
+              IconButton(tooltip: 'Call', visualDensity: VisualDensity.compact, icon: Icon(Icons.call_rounded, color: scheme.primary), onPressed: () => openUrl(context, Uri(scheme: 'tel', path: digits))),
+              IconButton(tooltip: 'Text', visualDensity: VisualDensity.compact, icon: Icon(Icons.sms_rounded, color: scheme.primary), onPressed: () => showTextSheet(context, name: c.displayName, phone: c.phone)),
+            ] else if (c.email.contains('@'))
+              IconButton(tooltip: 'Email', visualDensity: VisualDensity.compact, icon: Icon(Icons.mail_rounded, color: scheme.primary), onPressed: () => openUrl(context, Uri(scheme: 'mailto', path: c.email))),
+          ]),
         ),
-      ),
-    );
-  }
-}
-
-class _ServiceBadge extends StatelessWidget {
-  final String label;
-  const _ServiceBadge({required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(color: Colors.blue.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(999)),
-      child: Text(
-        label,
-        style: TextStyle(color: Colors.blue.shade700, fontWeight: FontWeight.w600, fontSize: 11),
-      ),
-    );
-  }
-}
-
-class _StatusBadge extends StatelessWidget {
-  final String status;
-  const _StatusBadge({required this.status});
-
-  @override
-  Widget build(BuildContext context) {
-    final color = switch (status) {
-      'active' => Colors.green,
-      'disabled' => Colors.orange,
-      'archived' => Colors.grey,
-      _ => Colors.blueGrey,
-    };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(999)),
-      child: Text(
-        status.isEmpty ? 'unknown' : status.replaceAll('_', ' '),
-        style: TextStyle(color: color.withValues(alpha: 0.9), fontWeight: FontWeight.w700, fontSize: 11),
       ),
     );
   }

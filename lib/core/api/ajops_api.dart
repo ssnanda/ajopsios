@@ -78,12 +78,19 @@ class AjopsApi {
   Future<Response<dynamic>> get(
     String path, {
     Map<String, dynamic>? query,
-  }) async => (await _dio()).get(path, queryParameters: query);
+    Map<String, String>? headers,
+  }) async => (await _dio()).get(
+    path,
+    queryParameters: query,
+    options: Options(headers: headers),
+  );
 
   Future<Response<dynamic>> post(
     String path,
-    Map<String, dynamic> data,
-  ) async => (await _dio()).post(path, data: data);
+    Map<String, dynamic> data, {
+    Map<String, String>? headers,
+  }) async =>
+      (await _dio()).post(path, data: data, options: Options(headers: headers));
 
   String _chatPath(int id, String action, String siteDomain) {
     final suffix = siteDomain.isEmpty
