@@ -92,24 +92,44 @@ class ChatListNotifier extends StateNotifier<ChatListState> {
     }
 
     if (_hasLoadedOnce && changed.isNotEmpty) {
-      final title = changed.length == 1
-          ? 'New Live Chat message'
-          : 'New Live Chat activity';
-      final body = changed.length == 1
-          ? 'From ${changed.first.displayName}'
-          : '${changed.length} conversations have new activity';
-      // Deep-links straight to the conversation when there's exactly one; falls back to the list
-      // (the default payload) when several changed at once, since there's no single "the" chat to jump to.
-      final payload = changed.length == 1
-          ? '/live-chat/${changed.first.id}?site=${Uri.encodeQueryComponent(changed.first.siteDomain)}'
-          : '/live-chat';
-      NotificationService.instance.showNewMessage(
-        title: title,
-        body: body,
-        payload: payload,
-      );
+      unawaited(_notifyVisitorMessages(changed));
     }
     _hasLoadedOnce = true;
+  }
+
+  /// Alerts only when the newest message is the visitor's (a staff or AI reply also moves
+  /// lastMessageAt, and used to ring too), and shows what they wrote. A new chat whose messages
+  /// can't be read still alerts, so nothing is dropped silently.
+  Future<void> _notifyVisitorMessages(List<ChatSession> changed) async {
+    final hits = <({ChatSession session, String text})>[];
+    for (final s in changed.take(3)) {
+      try {
+        final messages = await _api.getChatMessages(s);
+        if (messages.isEmpty) {
+          hits.add((session: s, text: 'Started a chat'));
+          continue;
+        }
+        final last = messages.last;
+        if (last.senderType == 'visitor') hits.add((session: s, text: last.body.trim()));
+      } catch (_) {
+        hits.add((session: s, text: 'New message'));
+      }
+    }
+    final extra = changed.length - changed.take(3).length;
+    if (hits.isEmpty && extra == 0) return;
+    if (hits.length == 1 && extra == 0) {
+      final h = hits.first;
+      await NotificationService.instance.showNewMessage(
+        title: '💬 ${h.session.displayName}${h.session.siteLabel.isNotEmpty ? ' · ${h.session.siteLabel}' : ''}',
+        body: h.text.isEmpty ? 'New message' : h.text,
+        payload: '/live-chat/${h.session.id}?site=${Uri.encodeQueryComponent(h.session.siteDomain)}',
+      );
+      return;
+    }
+    await NotificationService.instance.showNewMessage(
+      title: '💬 Live Chat: ${hits.length + extra} visitors waiting',
+      body: hits.map((h) => '${h.session.displayName}: ${h.text}').join('\n'),
+    );
   }
 
   void setStatusFilter(String value) {

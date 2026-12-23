@@ -13,7 +13,8 @@ class Customer {
   final String name;
   final String phone;
   final String description;
-  final String address;
+  final String address; // Stripe `address` (billing)
+  final String mailingAddress; // Stripe `shipping` — only on GET /ops/customers/{id}
   final String
   portalStatus; // active | disabled | archived | without_portal_login
   final bool enabledPortal;
@@ -33,6 +34,7 @@ class Customer {
     required this.phone,
     required this.description,
     required this.address,
+    this.mailingAddress = '',
     required this.portalStatus,
     required this.enabledPortal,
     this.serviceTypes = const [],
@@ -52,6 +54,7 @@ class Customer {
       phone: json['phone'] as String? ?? '',
       description: json['description'] as String? ?? '',
       address: _formatAddress(json['address']),
+      mailingAddress: _formatShipping(json['shipping'], json['name']),
       portalStatus: json['portal_status'] as String? ?? '',
       enabledPortal:
           json['enabled_portal'] == true ||
@@ -101,6 +104,20 @@ class Customer {
       return parts.join(', ');
     }
     return '';
+  }
+
+  /// shipping = {name, phone, address}; the name leads only when it differs from the customer's.
+  static String _formatShipping(dynamic value, dynamic customerName) {
+    if (value is! Map) return '';
+    final addr = _formatAddress(value['address']);
+    if (addr.isEmpty) return '';
+    final name = (value['name'] ?? '').toString().trim();
+    final phone = (value['phone'] ?? '').toString().trim();
+    return [
+      if (name.isNotEmpty && name != (customerName ?? '').toString().trim()) name,
+      addr,
+      if (phone.isNotEmpty) phone,
+    ].join('\n');
   }
 
   /// [query] in a name, email, customer # or PMB, or (4 digits and up) in the phone number.

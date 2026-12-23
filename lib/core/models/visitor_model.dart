@@ -50,6 +50,20 @@ class Visitor {
 
   bool get isLinked => linkedCustomerName.isNotEmpty || linkedLeadName.isNotEmpty;
 
+  /// Phones get "Ask for info" (contact card) instead of a chat prompt, same rule as AJOps web.
+  bool get isPhone => RegExp(r'^(ios|android)\b', caseSensitive: false).hasMatch(os) || RegExp(r'mobile|phone', caseSensitive: false).hasMatch(deviceType);
+
+  static final _botPattern = RegExp(
+    r'bot\b|bot/|crawl|spider|slurp|headless|lighthouse|pagespeed|phantom|python|curl|wget|httpclient|okhttp|go-http|java/|scrapy|facebookexternalhit|preview|monitor|uptime|pingdom|semrush|ahrefs|bingpreview|yandex|baidu',
+    caseSensitive: false,
+  );
+
+  /// Crawlers, link previews, uptime checkers and headless browsers: a bot name in the browser / OS /
+  /// device, or no browser and no OS at all (real browsers always report both). A linked visitor is
+  /// a known person, never hidden.
+  bool get isLikelyBot =>
+      !isLinked && (_botPattern.hasMatch('$browser $os $deviceType') || deviceType.toLowerCase() == 'bot' || (browser.trim().isEmpty && os.trim().isEmpty));
+
   // Same "possibly the same person" heuristic AJOps web clusters by — display-only, never treated
   // as identity (shared WiFi/VPN/carrier NAT all cause false matches). browser/os are "name +
   // version" (e.g. "Mobile Safari 17.4.1") — strip the trailing version token so an iOS/browser
@@ -86,7 +100,7 @@ class Visitor {
   }
 }
 
-/// "2h 14m" / "9m" / "42s" — used for Visitor.totalSeconds on both Visitor History (static, as of
+/// "2h 14m 05s" / "9m 12s" / "42s" — used for Visitor.totalSeconds on both Visitor History (static, as of
 /// last load) and Live Monitor (ticks locally between polls for a currently-online visitor; see
 /// LiveMonitorScreen). A near-instant visit (page loaded and closed within the same second) makes
 /// AJCore's TIMESTAMPDIFF(SECOND, started_at, ended_at) come back as a genuine 0 — mathematically
@@ -96,6 +110,7 @@ String formatVisitDuration(int totalSeconds) {
   if (totalSeconds < 60) return '${totalSeconds <= 0 ? 1 : totalSeconds}s';
   final hours = totalSeconds ~/ 3600;
   final minutes = (totalSeconds % 3600) ~/ 60;
-  if (hours > 0) return '${hours}h ${minutes}m';
-  return '${minutes}m';
+  final seconds = (totalSeconds % 60).toString().padLeft(2, '0');
+  if (hours > 0) return '${hours}h ${minutes.toString().padLeft(2, '0')}m ${seconds}s';
+  return '${minutes}m ${seconds}s';
 }

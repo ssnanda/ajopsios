@@ -50,7 +50,8 @@ class CustomerSheet extends ConsumerWidget {
       if (person != c.displayName) DetailRow('Contact', person),
       DetailRow('Phone', c.phone),
       DetailRow('Email', c.email),
-      DetailRow('Address', c.address),
+      DetailRow('Billing addr.', c.address),
+      DetailRow('Mailing addr.', c.mailingAddress),
       DetailRow('PMB', customer.pmb),
       DetailRow('Customer #', customer.customerNumber),
       if (d == null)

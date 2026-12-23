@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/api/ajops_api.dart';
 import '../../../core/api/ops_api.dart';
 import '../../../core/models/visitor_model.dart';
 import '../../../core/utils/error_utils.dart';
@@ -10,10 +11,9 @@ import '../../../core/widgets/loading_indicator.dart';
 import '../providers/live_monitor_provider.dart';
 import 'visitor_history_screen.dart' show pickVisitorLinkTarget;
 
-/// View + link only — deliberately no "Start Chat"/"Start Text"/"Show Banner" push actions here.
-/// Those require reaching AJOps' own live WebSocket server, which (unlike AJCore) this app has no
-/// configured URL for at all — see the AJPhone/Live Monitor architecture discussion. Polls AJCore's
-/// durable open/close-row view of "currently online" every 10s instead of a live push.
+/// View, link, and Start Chat / Ask for info (AJOps /api/live-visitors/prompt pushes it down the
+/// visitor's live socket, same as the web button). Polls AJCore's durable open/close-row view of
+/// "currently online" every 10s; bots are filtered out in OpsApi.getVisitors.
 class LiveMonitorScreen extends ConsumerWidget {
   /// Inside the Visitors tab: no app bar of its own.
   final bool embedded;
@@ -104,6 +104,23 @@ class _OnlineVisitorCardState extends State<_OnlineVisitorCard> {
 
   int get _displaySeconds => _baseSeconds + DateTime.now().difference(_baseAt).inSeconds;
 
+  bool _prompted = false;
+
+  Future<void> _prompt() async {
+    final v = widget.visitor;
+    setState(() => _busy = true);
+    try {
+      await AjopsApi.instance.promptVisitor(v.visitorUuid, askInfo: v.isPhone);
+      if (!mounted) return;
+      setState(() => _prompted = true);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(v.isPhone ? 'Asked for their contact info.' : 'Chat opened on their screen.')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyError(e))));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _link() async {
     final result = await pickVisitorLinkTarget(context);
     if (result == null) return;
@@ -189,8 +206,14 @@ class _OnlineVisitorCardState extends State<_OnlineVisitorCard> {
                 // Deliberately understated — a live "keeps going up" number for anyone who happens to
                 // look, not a headline stat competing with the rest of the card.
                 Text(
-                  '$_displaySeconds',
-                  style: TextStyle(fontFamily: 'monospace', fontSize: 10, color: Colors.grey.shade400),
+                  formatVisitDuration(_displaySeconds),
+                  style: TextStyle(fontFeatures: const [FontFeature.tabularFigures()], fontSize: 11, color: Colors.grey.shade500),
+                ),
+                const SizedBox(height: 4),
+                FilledButton.tonal(
+                  onPressed: _busy || _prompted ? null : _prompt,
+                  style: FilledButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 10)),
+                  child: Text(_prompted ? 'Sent' : (v.isPhone ? 'Ask for info' : 'Start Chat')),
                 ),
                 if (!v.isLinked)
                   TextButton(

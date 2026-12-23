@@ -63,15 +63,31 @@ class NotificationService {
       title,
       body,
       const NotificationDetails(
+        // New channel id: Android keeps a channel's importance from its first use, so the old
+        // 'live_chat' (high) could not be raised to max (heads-up + sound) in place.
         android: AndroidNotificationDetails(
-          'live_chat',
-          'Live chat',
-          channelDescription: 'New AJ Ops live chat messages',
-          importance: Importance.high,
-          priority: Priority.high,
+          'live_chat_alerts',
+          'Live chat messages',
+          channelDescription: 'A visitor wrote in Live Chat',
+          importance: Importance.max,
+          priority: Priority.max,
+          category: AndroidNotificationCategory.message,
+          visibility: NotificationVisibility.public,
+          playSound: true,
+          enableVibration: true,
           icon: 'ic_stat_aj_ops',
         ),
-        iOS: DarwinNotificationDetails(presentAlert: true, presentBadge: false, presentSound: true),
+        // Time Sensitive breaks through Focus / scheduled summary where iOS allows it (it falls back
+        // to a normal alert without the entitlement); banner + list + sound even in the foreground.
+        iOS: DarwinNotificationDetails(
+          presentAlert: true,
+          presentBanner: true,
+          presentList: true,
+          presentBadge: false,
+          presentSound: true,
+          interruptionLevel: InterruptionLevel.timeSensitive,
+          threadIdentifier: 'live_chat',
+        ),
       ),
       payload: payload,
     );

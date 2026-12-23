@@ -279,7 +279,8 @@ class OpsApi {
   /// [online] true = "Live Monitor" (currently connected — ended_at IS NULL on their latest AJCore
   /// visit row); omitted/false = full Visitor History. Same /ops/visitors endpoint either way — see
   /// get_ops_visitor_history() in class-ajcore-rest-api.php.
-  Future<List<Visitor>> getVisitors({bool? online, String? search}) async {
+  /// Bots (crawlers, link previews, uptime checks) are left out unless [includeBots].
+  Future<List<Visitor>> getVisitors({bool? online, String? search, bool includeBots = false}) async {
     final resp = await ApiClient.instance.dio.get(
       ApiEndpoints.visitors,
       queryParameters: {
@@ -289,7 +290,10 @@ class OpsApi {
     );
     final list =
         (resp.data as Map<String, dynamic>)['visitors'] as List<dynamic>? ?? [];
-    return list.map((e) => Visitor.fromJson(e as Map<String, dynamic>)).toList();
+    return list
+        .map((e) => Visitor.fromJson(e as Map<String, dynamic>))
+        .where((v) => includeBots || !v.isLikelyBot)
+        .toList();
   }
 
   Future<void> linkVisitor(
@@ -513,8 +517,13 @@ class OpsApi {
   // ── Customers ────────────────────────────────────────────────────────────
 
   Future<List<Customer>> getCustomers({String? search}) async {
-    // AJCore returns every customer and ignores a search, so it is applied here.
-    final resp = await ApiClient.instance.dio.get(ApiEndpoints.customers);
+    // /ops/customers defaults to per_page=25 Stripe rows (most recently synced), so without this
+    // the app showed a partial, stale-looking list. 2000 = AJCore's cap, same as AJOps.
+    // The search is applied here so it also covers PMB / business name.
+    final resp = await ApiClient.instance.dio.get(
+      ApiEndpoints.customers,
+      queryParameters: {'per_page': 2000},
+    );
     final data = resp.data;
     final list = data is Map
         ? (data['customers'] as List<dynamic>? ?? const [])
@@ -887,6 +896,20 @@ class OpsApi {
       data: {'jobs': jobs},
     );
     return (resp.data as Map<String, dynamic>)['run_key'] as String? ?? '';
+  }
+
+  /// Average full-sync seconds (0 = no history) and the manual run still going, if any — so the
+  /// countdown can resume after the app was closed (the sync itself runs on the server).
+  Future<({int avgSeconds, String? activeRunKey, DateTime? activeStarted})> getSyncTiming() async {
+    final resp = await ApiClient.instance.dio.get(ApiEndpoints.syncStatus);
+    final data = resp.data is Map ? resp.data as Map : const {};
+    final active = data['active_run'] is Map ? data['active_run'] as Map : null;
+    final started = int.tryParse('${active?['started_at'] ?? ''}');
+    return (
+      avgSeconds: int.tryParse('${data['avg_seconds'] ?? 0}') ?? 0,
+      activeRunKey: (active?['run_key'] ?? '').toString().isEmpty ? null : active!['run_key'].toString(),
+      activeStarted: started == null ? null : DateTime.fromMillisecondsSinceEpoch(started * 1000),
+    );
   }
 
   /// Returns done/started/records_synced/errors for the given run.

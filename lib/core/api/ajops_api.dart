@@ -92,6 +92,12 @@ class AjopsApi {
   }) async =>
       (await _dio()).post(path, data: data, options: Options(headers: headers));
 
+  /// Start Chat (or, for phones, the contact-info card) on a visitor's open page — AJOps pushes it
+  /// down the visitor's live socket. Throws a 409 when they already left.
+  Future<void> promptVisitor(String visitorUuid, {required bool askInfo}) async {
+    await post('/api/live-visitors/prompt', {'visitorUuid': visitorUuid, 'kind': askInfo ? 'ask_info' : 'chat'});
+  }
+
   String _chatPath(int id, String action, String siteDomain) {
     final suffix = siteDomain.isEmpty
         ? ''
