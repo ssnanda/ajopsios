@@ -900,13 +900,14 @@ class OpsApi {
 
   /// Average full-sync seconds (0 = no history) and the manual run still going, if any — so the
   /// countdown can resume after the app was closed (the sync itself runs on the server).
-  Future<({int avgSeconds, String? activeRunKey, DateTime? activeStarted})> getSyncTiming() async {
+  Future<({int avgSeconds, int lastSeconds, String? activeRunKey, DateTime? activeStarted})> getSyncTiming() async {
     final resp = await ApiClient.instance.dio.get(ApiEndpoints.syncStatus);
     final data = resp.data is Map ? resp.data as Map : const {};
     final active = data['active_run'] is Map ? data['active_run'] as Map : null;
     final started = int.tryParse('${active?['started_at'] ?? ''}');
     return (
       avgSeconds: int.tryParse('${data['avg_seconds'] ?? 0}') ?? 0,
+      lastSeconds: int.tryParse('${data['last_seconds'] ?? 0}') ?? 0,
       activeRunKey: (active?['run_key'] ?? '').toString().isEmpty ? null : active!['run_key'].toString(),
       activeStarted: started == null ? null : DateTime.fromMillisecondsSinceEpoch(started * 1000),
     );
