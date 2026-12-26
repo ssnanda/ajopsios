@@ -17,6 +17,11 @@ class DashboardScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final summary = ref.watch(dashboardProvider);
+    // The tiles depend on the site's modules and counts too: wait for all three, so the grid shows
+    // once, complete, instead of 7 tiles that then grow to 13 and reshuffle.
+    final modules = ref.watch(modulesProvider);
+    final counts = ref.watch(countsProvider);
+    final waiting = (modules.isLoading && !modules.hasValue) || (counts.isLoading && !counts.hasValue);
 
     return Scaffold(
       appBar: AppBar(
@@ -36,18 +41,17 @@ class DashboardScreen extends ConsumerWidget {
         },
         child: summary.when(
           loading: () => const AjLoadingIndicator(),
+          skipLoadingOnRefresh: true,
           error: (e, _) => ErrorState(
             message: e.toString(),
             onRetry: () => ref.invalidate(dashboardProvider),
           ),
-          data: (data) => ListView(
+          data: (data) => waiting ? const AjLoadingIndicator() : ListView(
             padding: const EdgeInsets.all(16),
             children: [
               const _InspectButton(),
-              // Every menu destination gets a tile now — no more hide-if-zero. Ordering does the
-              // work instead: tiles with a pending count sort to the top (highest count first),
-              // then everything else keeps a fixed, sensible order. No "Recent" section label —
-              // it's one continuous grid, the sort is the only signal.
+              // Fixed sections, fixed places: a count shows on its tile and never moves it, so the
+              // grid looks the same every time it opens.
               _DashboardTiles(data: data),
             ],
           ),
@@ -63,7 +67,7 @@ class _Tile {
   final Color color;
   final String? route; // null = no dedicated screen exists for this yet (e.g. Open Tasks)
   final int pending; // 0 = no live count available for this destination
-  final int order; // fallback ordering among tiles that all have pending == 0
+  final int section; // _sections index
   final bool alert; // red, and first, while something is pending
   final bool push; // opens over the dashboard, with a back button
 
@@ -73,7 +77,7 @@ class _Tile {
     required this.color,
     required this.route,
     required this.pending,
-    required this.order,
+    required this.section,
     this.alert = false,
     this.push = false,
   });
@@ -117,6 +121,9 @@ class _InspectButton extends ConsumerWidget {
   }
 }
 
+/// Incoming work, the rentals, the office: in this order, tiles in the order listed.
+const _sections = ['Incoming', 'Rentals', 'Office'];
+
 class _DashboardTiles extends ConsumerWidget {
   final OpsSummaryModel data;
   const _DashboardTiles({required this.data});
@@ -128,70 +135,74 @@ class _DashboardTiles extends ConsumerWidget {
     final hoa = modules != null && modules.contains('communities');
     // HOA sites split Requests into the two kinds of work they actually do.
     final tiles = [
+      // Incoming: what people sent that waits on us.
       if (hoa) ...[
-        _Tile(label: 'Violations', icon: Icons.report_gmailerrorred_rounded, color: Colors.red, route: '/requests?type=hoa_violation&title=Violations', pending: counts['violations'] ?? 0, order: 0),
-        _Tile(label: 'Work Orders', icon: Icons.build_circle_outlined, color: Colors.orange, route: '/requests?type=hoa_work_order_invoice&title=Work%20Orders', pending: counts['work-orders'] ?? 0, order: 1),
-        _Tile(label: 'Communities', icon: Icons.apartment_rounded, color: Colors.deepPurple, route: '/communities', pending: 0, order: 5, push: true),
+        _Tile(label: 'Violations', icon: Icons.report_gmailerrorred_rounded, color: Colors.red, route: '/requests?type=hoa_violation&title=Violations', pending: counts['violations'] ?? 0, section: 0),
+        _Tile(label: 'Work Orders', icon: Icons.build_circle_outlined, color: Colors.orange, route: '/requests?type=hoa_work_order_invoice&title=Work%20Orders', pending: counts['work-orders'] ?? 0, section: 0),
       ] else
-        _Tile(label: 'Requests', icon: Icons.support_agent_rounded, color: Colors.orange, route: '/requests', pending: data.serviceRequestsNeedsAction, order: 0),
-      // Active (still in the pipeline, not won/lost) — not a read/unread count, which isn't
-      // something actually tracked here. Always shown regardless of the count, unlike the others.
-      _Tile(label: 'Leads', icon: Icons.person_search_rounded, color: Colors.green, route: '/leads', pending: data.leadsActive, order: 2),
-      _Tile(label: 'Live Chat', icon: Icons.chat_bubble_outline_rounded, color: Colors.teal, route: '/live-chat', pending: data.chatUnread, order: 3),
-      // No live count available from /ops/summary for these — fixed fallback order below.
-      if (!hoa) _Tile(label: 'Customers', icon: Icons.people_alt_rounded, color: Colors.blue, route: '/customers', pending: 0, order: 4),
-      // Pipeline (Gmail + Zoho intake): pending count comes from /ops/counts; only on sites that offer it.
+        _Tile(label: 'Requests', icon: Icons.support_agent_rounded, color: Colors.orange, route: '/requests', pending: data.serviceRequestsNeedsAction, section: 0),
+      // Active leads (still in the pipeline, not won/lost); always shows its number.
+      _Tile(label: 'Leads', icon: Icons.person_search_rounded, color: Colors.green, route: '/leads', pending: data.leadsActive, section: 0),
+      _Tile(label: 'Live Chat', icon: Icons.chat_bubble_outline_rounded, color: Colors.teal, route: '/live-chat', pending: data.chatUnread, section: 0),
       if (modules == null || modules.contains('gmail-intake'))
-        _Tile(label: 'Pipeline', icon: Icons.move_to_inbox_rounded, color: Colors.deepOrange, route: '/pipeline', pending: counts['gmail-intake'] ?? 0, order: 6),
-      // Postal Mail (AJCore-RA module): shown only on sites that offer it.
+        _Tile(label: 'Pipeline', icon: Icons.move_to_inbox_rounded, color: Colors.deepOrange, route: '/pipeline', pending: counts['gmail-intake'] ?? 0, section: 0),
       if (modules == null || modules.contains('mail'))
-        _Tile(label: 'Postal Mail', icon: Icons.markunread_mailbox_outlined, color: Colors.brown, route: '/mail', pending: counts['mail'] ?? 0, order: 7),
-      _Tile(label: 'AJPhone', icon: Icons.phone_in_talk_rounded, color: Colors.indigo, route: '/ajphone', pending: 0, order: 9),
-      // Rentec work orders + invoice workflow (OPEN → UNPAID → PAID): AJCore-RA sites only, a direct tile (no Rentec menu).
-      if (!hoa && modules != null && modules.contains('rentec'))
-        _Tile(label: 'Work Orders', icon: Icons.build_circle_outlined, color: Colors.orange, route: '/work-orders', pending: 0, order: 1),
+        _Tile(label: 'Postal Mail', icon: Icons.markunread_mailbox_outlined, color: Colors.brown, route: '/mail', pending: counts['mail'] ?? 0, section: 0),
+      // Rentals (AJCore-RA sites): leases within 60 days of their end (suites 90), tenants, Rentec work orders.
       if (!hoa && modules != null) ...[
-        // Residential leases within 60 days of their end and suites within 90, or past it.
         if (modules.contains('leases'))
-          _Tile(label: 'Leases ending', icon: Icons.event_busy_rounded, color: Colors.red, route: '/leases', pending: counts['leases'] ?? 0, order: 1, alert: true, push: true),
-        if (modules.contains('rentec'))
-          _Tile(label: 'Tenants', icon: Icons.home_work_rounded, color: Colors.deepPurple, route: '/tenants', pending: 0, order: 1, push: true),
-        if (modules.contains('cmra'))
-          _Tile(label: 'CMRA', icon: Icons.markunread_mailbox_rounded, color: Colors.blueGrey, route: '/cmra', pending: counts['cmra'] ?? 0, order: 8, push: true),
-        if (modules.contains('guest-log'))
-          _Tile(label: 'Guest Log', icon: Icons.badge_outlined, color: Colors.cyan, route: '/guest-log', pending: 0, order: 8, push: true),
-        if (modules.contains('reservations'))
-          _Tile(label: 'Reservations', icon: Icons.event_available_rounded, color: Colors.teal, route: '/reservations', pending: 0, order: 8, push: true),
+          _Tile(label: 'Leases ending', icon: Icons.event_busy_rounded, color: Colors.red, route: '/leases', pending: counts['leases'] ?? 0, section: 1, alert: true, push: true),
+        if (modules.contains('rentec')) ...[
+          _Tile(label: 'Tenants', icon: Icons.home_work_rounded, color: Colors.deepPurple, route: '/tenants', pending: 0, section: 1, push: true),
+          _Tile(label: 'Work Orders', icon: Icons.build_circle_outlined, color: Colors.orange, route: '/work-orders', pending: 0, section: 1),
+        ],
       ],
+      if (hoa) _Tile(label: 'Communities', icon: Icons.apartment_rounded, color: Colors.deepPurple, route: '/communities', pending: 0, section: 1, push: true),
+      // Office: walk-ins, mailboxes, rooms, people, the phone.
+      if (!hoa && modules != null) ...[
+        if (modules.contains('cmra'))
+          _Tile(label: 'CMRA', icon: Icons.markunread_mailbox_rounded, color: Colors.blueGrey, route: '/cmra', pending: counts['cmra'] ?? 0, section: 2, push: true),
+        if (modules.contains('guest-log'))
+          _Tile(label: 'Guest Log', icon: Icons.badge_outlined, color: Colors.cyan, route: '/guest-log', pending: 0, section: 2, push: true),
+        if (modules.contains('reservations'))
+          _Tile(label: 'Reservations', icon: Icons.event_available_rounded, color: Colors.teal, route: '/reservations', pending: 0, section: 2, push: true),
+      ],
+      if (!hoa) _Tile(label: 'Customers', icon: Icons.people_alt_rounded, color: Colors.blue, route: '/customers', pending: 0, section: 2),
+      _Tile(label: 'AJPhone', icon: Icons.phone_in_talk_rounded, color: Colors.indigo, route: '/ajphone', pending: 0, section: 2),
     ];
 
-    // Compound sort, not relying on List.sort's stability: pending-bearing tiles first (highest
-    // count first), then the rest in their fixed fallback order.
-    tiles.sort((a, b) {
-      final first = a.alert && a.pending > 0;
-      if (first != (b.alert && b.pending > 0)) return first ? -1 : 1;
-      if ((a.pending > 0) != (b.pending > 0)) return a.pending > 0 ? -1 : 1;
-      if (a.pending != b.pending) return b.pending.compareTo(a.pending);
-      return a.order.compareTo(b.order);
-    });
-
-    return GridView.count(
-      crossAxisCount: 3,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 10,
-      crossAxisSpacing: 10,
-      childAspectRatio: 1.0,
-      children: tiles.map((t) {
-        return AjStatCard(
-          label: t.label,
-          value: t.pending > 0 || t.label == 'Leads' ? '${t.pending}' : '',
-          icon: t.icon,
-          accentColor: t.color,
-          alert: t.alert && t.pending > 0,
-          onTap: t.route == null ? null : () => (t.push ? context.push(t.route!) : context.go(t.route!)),
+    Widget grid(List<_Tile> list) => GridView.count(
+          crossAxisCount: 3,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          childAspectRatio: 1.15,
+          children: list.map((t) {
+            return AjStatCard(
+              label: t.label,
+              value: t.pending > 0 || t.label == 'Leads' ? '${t.pending}' : '',
+              icon: t.icon,
+              accentColor: t.color,
+              alert: t.alert && t.pending > 0,
+              onTap: t.route == null ? null : () => (t.push ? context.push(t.route!) : context.go(t.route!)),
+            );
+          }).toList(),
         );
-      }).toList(),
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < _sections.length; i++)
+          if (tiles.any((t) => t.section == i)) ...[
+            Padding(
+              padding: EdgeInsets.only(top: i == 0 ? 0 : 18, bottom: 8, left: 2),
+              child: Text(_sections[i].toUpperCase(),
+                  style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant, letterSpacing: 0.8, fontWeight: FontWeight.w600)),
+            ),
+            grid(tiles.where((t) => t.section == i).toList()),
+          ],
+      ],
     );
   }
 }
