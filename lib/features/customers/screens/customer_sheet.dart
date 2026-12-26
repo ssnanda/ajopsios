@@ -80,6 +80,13 @@ class CustomerSheet extends ConsumerWidget {
   /// Seldom needed on the phone, so folded.
   Widget _portal(BuildContext context, WidgetRef ref, CustomerDetail d, bool busy) {
     final status = d.customer.portalStatus, email = d.customer.email;
+    // Same rules as AJOps web (CustomerActions.tsx): onboarding emails for the services bought, account
+    // emails only while the portal is on.
+    final live = d.services.where((s) => !RegExp(r'cancel|expired|ended', caseSensitive: false).hasMatch(s.status)).map((s) => s.name).toList();
+    bool has(String pattern) => live.any((n) => RegExp(pattern, caseSensitive: false).hasMatch(n));
+    final vo = has('virtual office');
+    final ra = registeredAgent && has('registered agent');
+    final llc = live.any((n) => RegExp(r'llc|formation|incorporat', caseSensitive: false).hasMatch(n) && !RegExp('registered agent', caseSensitive: false).hasMatch(n));
     ListTile item(IconData icon, String label, String action, {String? question, Map<String, String>? extra}) => ListTile(
           dense: true,
           contentPadding: EdgeInsets.zero,
@@ -99,13 +106,18 @@ class CustomerSheet extends ConsumerWidget {
         if (busy) const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)) else Text(portalLabel(status), style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
       ]),
       children: [
-        if (registeredAgent)
+        if (ra)
           item(Icons.verified_user_outlined, 'Send RA authorization', 'send_ra_authorization',
               question: 'Email the Registered Agent authorization to $email?',
               // {company} in the authorization email is the filing entity, not the contact person.
               extra: {'company': d.businessName.isNotEmpty ? d.businessName : customer.displayName}),
-        item(Icons.waving_hand_outlined, 'Send welcome email', 'send_welcome', question: 'Email the welcome message to $email?'),
-        item(Icons.password_rounded, 'Send password reset', 'reset_password', question: 'Email a password reset link to $email?'),
+        if (ra) item(Icons.assignment_outlined, 'Onboard Registered Agent', 'send_ra_onboarding', question: 'Email the Registered Agent questions link to $email?'),
+        if (llc) item(Icons.business_outlined, 'Onboard LLC Setup', 'send_llc_onboarding', question: 'Email the LLC Setup questions link to $email?'),
+        if (vo) item(Icons.markunread_mailbox_outlined, 'Onboard Virtual Office', 'send_vo_onboarding', question: 'Email the Virtual Office onboarding link to $email?'),
+        if (status == 'active') ...[
+          item(Icons.waving_hand_outlined, 'Send welcome', 'send_welcome', question: 'Email the welcome message to $email?'),
+          item(Icons.password_rounded, 'Send password reset', 'reset_password', question: 'Email a password reset link to $email?'),
+        ],
         if (status == 'archived')
           item(Icons.restore_rounded, 'Restore customer', 'restore')
         else if (status == 'active')

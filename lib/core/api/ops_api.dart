@@ -601,7 +601,7 @@ class OpsApi {
     return CustomerDetail.fromJson(resp.data as Map<String, dynamic>);
   }
 
-  /// action: enable | disable | archive | restore | reset_password | send_welcome
+  /// action: enable | disable | archive | restore | reset_password | send_welcome | send_ra_authorization | send_*_onboarding
   /// [extra] carries per-action inputs, e.g. {'company': ...} for send_ra_authorization.
   Future<void> runCustomerAction(String stripeCustomerId, String action, {Map<String, String>? extra}) async {
     await ApiClient.instance.dio.post(
