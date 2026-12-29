@@ -112,6 +112,7 @@ class _TenantsScreenState extends ConsumerState<TenantsScreen> {
             FilterTile('court', 'Court', '${count('court')}'),
             FilterTile('judgment', 'File writ', '${count('judgment')}'),
             FilterTile('writ', 'Writ filed', '${count('writ')}'),
+            FilterTile('lockout', 'Padlocking', '${count('lockout')}'),
             FilterTile('hold', 'Giving time', '${count('hold')}'),
           ],
           FilterTile('everyone', 'All tenants', '${inGroup.length}'),
@@ -264,6 +265,7 @@ class _ResultFormState extends State<_ResultForm> {
     ('judgment', 'Judgment'),
     ('hold', 'Giving time'),
     ('writ', 'Writ filed'),
+    ('lockout', 'Padlocking'),
     ('dismissed', 'Dismissed'),
     ('closed', 'Closed'),
     ('court', 'Court date / refiled'),
@@ -313,23 +315,24 @@ class _ResultFormState extends State<_ResultForm> {
 
   void _choose(String status) => setState(() {
         final now = DateTime.now();
-        final waiting = widget.current.kind == 'court' && widget.current.date != 'new-filing';
+        final waiting = status == widget.current.kind && (status == 'court' || status == 'lockout') && widget.current.date != 'new-filing';
         _status = status;
         _date = switch (status) {
           'judgment' => _writFrom(_judged),
           'writ' => _today,
           'hold' => DateField.iso(DateTime(now.year, now.month, now.day + 10)),
-          'court' when waiting => widget.current.date,
+          'court' || 'lockout' when waiting => widget.current.date,
           _ => '',
         };
         // To add or correct the time and room of the date it already has.
-        _time = status == 'court' && waiting ? widget.current.time : '';
-        _room.text = status == 'court' && waiting ? widget.current.room : '';
+        _time = waiting ? widget.current.time : '';
+        _room.text = waiting ? widget.current.room : '';
       });
 
   bool get _unchanged => _status == 'continued' && _date == widget.current.courtDay;
   bool get _toCourt => _status == 'continued' || _status == 'court';
-  bool get _needsDate => const {'continued', 'judgment', 'hold', 'writ'}.contains(_status);
+  bool get _timed => _toCourt || _status == 'lockout';
+  bool get _needsDate => const {'continued', 'judgment', 'hold', 'writ', 'lockout'}.contains(_status);
   bool get _ready => _status.isNotEmpty && !_unchanged && (!_needsDate || _date.isNotEmpty) && !_saving;
 
   Future<void> _save() async {
@@ -344,7 +347,7 @@ class _ResultFormState extends State<_ResultForm> {
         date: _status == 'court' && _date.isEmpty ? 'new-filing' : _date,
         judged: _status == 'judgment' ? _judged : '',
         note: _note.text.trim(),
-        time: _toCourt && _date.isNotEmpty ? _time : '',
+        time: _timed && _date.isNotEmpty ? _time : '',
         room: _toCourt && _date.isNotEmpty ? _room.text.trim() : '',
       );
       if (mounted) Navigator.of(context).pop(true);
@@ -364,7 +367,8 @@ class _ResultFormState extends State<_ResultForm> {
       'continued' => 'New court date',
       'judgment' => 'File writ from',
       'hold' => 'Decide by',
-      'writ' => 'Filed, or lockout date',
+      'writ' => 'Filed on',
+      'lockout' => 'Padlocking date',
       'court' => 'Court date, blank if none yet',
       _ => '',
     };
@@ -403,7 +407,7 @@ class _ResultFormState extends State<_ResultForm> {
             Padding(padding: const EdgeInsets.only(top: 4), child: Text(_date.compareTo('2029') < 0 ? '10 days, past weekends and court holidays.' : '10 days, past a weekend. Check court holidays.', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant))),
           if (_unchanged) Padding(padding: const EdgeInsets.only(top: 4), child: Text('Same as the current date. For time or room only, pick Court date / refiled.', style: TextStyle(fontSize: 12, color: kAlertColor))),
         ],
-        if (_toCourt && _date.isNotEmpty) ...[
+        if (_timed && _date.isNotEmpty) ...[
           const SizedBox(height: 10),
           Row(children: [
             Expanded(
@@ -427,8 +431,10 @@ class _ResultFormState extends State<_ResultForm> {
                 ),
               ),
             ),
-            const SizedBox(width: 10),
-            Expanded(child: TextField(controller: _room, maxLength: 40, decoration: const InputDecoration(labelText: 'Courtroom', isDense: true, counterText: ''))),
+            if (_toCourt) ...[
+              const SizedBox(width: 10),
+              Expanded(child: TextField(controller: _room, maxLength: 40, decoration: const InputDecoration(labelText: 'Courtroom', isDense: true, counterText: ''))),
+            ],
           ]),
         ],
         const SizedBox(height: 10),

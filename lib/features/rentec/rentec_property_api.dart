@@ -315,14 +315,14 @@ class TenantCase {
   final String from;
   final String note;
 
-  /// Of the court date it is waiting for: HH:MM (24-hour), and the courtroom.
+  /// Of the court date or padlocking it is waiting for: HH:MM (24-hour), and the courtroom.
   final String time;
   final String room;
   const TenantCase(this.date, this.status, this.judged, this.from, this.note, {this.time = '', this.room = ''});
 
   /// Court date, or the day of the judgment; '' while there is none.
   String get courtDay {
-    final day = judged.isNotEmpty ? judged : (kind == 'hold' ? from : date);
+    final day = judged.isNotEmpty ? judged : switch (kind) { 'hold' => from, 'lockout' => '', _ => date };
     return day == 'new-filing' ? '' : day;
   }
 
@@ -331,9 +331,9 @@ class TenantCase {
     return TenantCase(_s(json['date']), _s(stage['status']), _s(stage['judged']), _s(stage['from']), _s(json['note']), time: _s(json['time']), room: _s(json['room']));
   }
 
-  /// court | judgment | writ | hold | closed
+  /// court | judgment | writ | lockout | hold | closed
   String get kind => switch (status) {
-        'judgment' || 'writ' || 'hold' => status,
+        'judgment' || 'writ' || 'lockout' || 'hold' => status,
         'dismissed' || 'closed' => 'closed',
         _ => 'court',
       };
@@ -347,6 +347,7 @@ class TenantCase {
       'court' when !_noDate && date.compareTo(today) < 0 => 'Result needed',
       'judgment' when !_noDate && date.compareTo(today) <= 0 => 'File writ',
       'hold' when !_noDate && date.compareTo(today) <= 0 => 'Decide',
+      'lockout' when !_noDate && date.compareTo(today) < 0 => 'Close case',
       _ => '',
     };
   }
@@ -363,6 +364,7 @@ class TenantCase {
   String get text => switch (kind) {
         'judgment' => 'File writ ${longDay(date)}',
         'writ' => 'Writ filed ${longDay(date)}',
+        'lockout' => 'Padlocking ${longDay(date)}${hearing.isEmpty ? '' : ', $hearing'}',
         'hold' => 'Giving time to ${longDay(date)}',
         'closed' => status == 'dismissed' ? 'Dismissed' : 'Closed',
         _ => _noDate ? 'New filing' : '${status == 'continued' ? 'Continued to' : 'Court'} ${longDay(date)}${hearing.isEmpty ? '' : ', $hearing'}',
