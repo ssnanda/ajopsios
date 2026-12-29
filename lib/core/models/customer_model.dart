@@ -151,6 +151,7 @@ class CustomerDetail {
   final String businessName;
   final String individualName;
   final List<CustomerService> services;
+  final List<CustomerService> oneTimeServices; // paid once, e.g. LLC Setup
   final List<CustomerServiceRequestSummary> serviceRequests;
   final List<CustomerPayment> payments; // newest first
 
@@ -159,6 +160,7 @@ class CustomerDetail {
     required this.businessName,
     required this.individualName,
     required this.services,
+    required this.oneTimeServices,
     required this.serviceRequests,
     required this.payments,
   });
@@ -176,6 +178,12 @@ class CustomerDetail {
                 const [])
           CustomerService.fromJson(e as Map),
         for (final e in (json['tracking_services'] as List?) ?? const [])
+          CustomerService.fromJson(e as Map),
+      ],
+      oneTimeServices: [
+        for (final e
+            in ((json['services'] as Map?)?['one_time_services'] as List?) ??
+                const [])
           CustomerService.fromJson(e as Map),
       ],
       payments: [

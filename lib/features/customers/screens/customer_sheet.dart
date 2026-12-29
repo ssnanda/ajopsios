@@ -86,7 +86,9 @@ class CustomerSheet extends ConsumerWidget {
     bool has(String pattern) => live.any((n) => RegExp(pattern, caseSensitive: false).hasMatch(n));
     final vo = has('virtual office');
     final ra = registeredAgent && has('registered agent');
-    final llc = live.any((n) => RegExp(r'llc|formation|incorporat', caseSensitive: false).hasMatch(n) && !RegExp('registered agent', caseSensitive: false).hasMatch(n));
+    // LLC Setup is a one-time purchase, not a subscription.
+    final bought = d.oneTimeServices.where((s) => !RegExp(r'cancel|refund|fail|void', caseSensitive: false).hasMatch(s.status)).map((s) => s.name);
+    final llc = registeredAgent && [...live, ...bought].any((n) => RegExp(r'(llc|entity) setup|new entity|llc formation', caseSensitive: false).hasMatch(n));
     ListTile item(IconData icon, String label, String action, {String? question, Map<String, String>? extra}) => ListTile(
           dense: true,
           contentPadding: EdgeInsets.zero,
@@ -112,7 +114,7 @@ class CustomerSheet extends ConsumerWidget {
               // {company} in the authorization email is the filing entity, not the contact person.
               extra: {'company': d.businessName.isNotEmpty ? d.businessName : customer.displayName}),
         if (ra) item(Icons.assignment_outlined, 'Onboard Registered Agent', 'send_ra_onboarding', question: 'Email the Registered Agent questions link to $email?'),
-        if (llc) item(Icons.business_outlined, 'Onboard LLC Setup', 'send_llc_onboarding', question: 'Email the LLC Setup questions link to $email?'),
+        if (llc) item(Icons.business_outlined, 'LLC Setup Appointment', 'send_llc_onboarding', question: 'Email the LLC Setup appointment link to $email?'),
         if (vo) item(Icons.markunread_mailbox_outlined, 'Onboard Virtual Office', 'send_vo_onboarding', question: 'Email the Virtual Office onboarding link to $email?'),
         if (status == 'active') ...[
           item(Icons.waving_hand_outlined, 'Send welcome', 'send_welcome', question: 'Email the welcome message to $email?'),
